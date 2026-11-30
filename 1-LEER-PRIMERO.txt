@@ -1,9 +1,18 @@
 ============================================================
-  CZAI v6.14 — Reorganación pipeline 19 pasos + daemon + detonante
+  CZAI v7.1.2 — Re-implementación EPI + fix entrega Windows
 ============================================================
 
-Este zip contiene la entrega de CZAI v6.14.
+Este zip contiene la entrega COMPLETA de CZAI v7.1.2.
 No necesitas nada más. Todo está aquí adentro.
+
+NOTA v7.1.2: corrige el bug de la entrega v7.1.2 que abortaba en
+Windows con "Access to the path .git/objects/... is denied" al
+descomprimir. Causa: el zip v7.1.2 incluía .git por error; el
+script conserva el .git existente, y al descomprimir el .git del
+zip sobre el .git read-only existente, Expand-Archive fallaba.
+Fix v7.1.2: (1) el zip NO incluye .git (patrón v7.0 correcto);
+(2) Remove-RepoLocal y Expand-Zip limpian atributos read-only de
+.git antes de operar (medida defensiva).
 
 ------------------------------------------------------------
   QUÉ HAY EN ESTE ZIP
@@ -14,177 +23,212 @@ Este zip tiene 3 cosas en la raíz:
 1. Este archivo de instrucciones (el que estás leyendo)
 
 2. update_czai.ps1 — script PowerShell de entrega (v1.5.4)
-   Ejecuta la verificación de contenido + Windows + cierre.
+   Ejecuta la verificación de contenido + Windows + previas + cierre.
+   Cubre los 12 pasos del Director (v1.1): Find-Zip, Find-Repo,
+   Confirm-Values, Remove-RepoLocal, Expand-Zip, Test-* (C1-C8),
+   Emit-TxtInforme, Re-CleanAndExpand, GitCommit+Push, DiffCheck.
 
-3. Una carpeta llamada "para-repo-contexto_zai"
-   Contiene TODOS los archivos del repositorio contexto_zai
-   (no solo modificados — entrega completa).
-
-------------------------------------------------------------
-  QUÉ CONTIENE ESTA ACTUALIZACIÓN
-------------------------------------------------------------
-
-Esta entrega implementa v6.14 (reorganación del pipeline a 19 pasos
-+ daemon del proceso + detonante de falta de contexto).
-
-Estructura: cambio de versión, no parche. v6.13 (no pasó Gauntlet,
-base para v6.14) está committeada como `f0c7358`. v6.14 arranca
-desde ahí.
-
-CAMBIOS PRINCIPALES (F2-F9):
-
-A) F2 — REPOSICIONAR P16 DESPUÉS DEL ENRIQUECIMIENTO:
-   La auditoría final (AuditorWorkspace.auditar_completitud) ahora
-   corre después del enriquecimiento (P14), no antes. Antes reportaba
-   "N incompletos" porque los bloques aún no estaban enriquecidos.
-
-B) F3 — BUCLE D7 EN P17 (MAX_ITER_D7=5):
-   Sustituye _ejecutar_pending_tasks_obligatorias() por un bucle D7
-   real: revisar falla vs spec → modificar prompt → re-entregar al
-   Actuador → re-valorar como Crítico → re-probar, hasta 5 intentos.
-   Si se agotan, genera informe de escalado al Director con las 4
-   preguntas por iteración.
-
-C) F4 — CORREGIR LLAMADA INCORRECTA A collect_responses():
-   collect_responses() es el integrador de respuestas de subagentes
-   (cualquier propósito) + disparador de la cascada P14. NO es un
-   bucle D7. La llamada incorrecta dentro de
-   _ejecutar_pending_tasks_obligatorias() fue eliminada.
-
-D) F5 — DAEMON DEL PROCESO (puerto 8088):
-   Nuevo mini-servicio Python siempre corriendo en
-   /home/z/my-project/mini-services/pipeline-daemon/index.py
-   con endpoints /ampliar-contexto, /pipeline-run, /pending-tasks,
-   /status, /health. El agente CZAI no escribe scripts runner_*.py;
-   usa la API pública del daemon.
-
-E) F6 — DETECTAR ESTRUCTURA DEL CONTENIDO EN ampliar_contexto:
-   Nuevo P4.2: _detectar_estructura_contenido() determina si el
-   archivo son exchanges cronológicos (marcadores ## Exchange N --
-   [timestamp] o ### 📅 YYYY-MM-DD) o documento arbitrario. Los
-   cronológicos se procesan como P4.1 (extraer intercambios); los
-   arbitrarios van directo a P6.
-
-F) F7 — CABECERA DE BLOQUES: CRONOLÓGICO VS EXTERNO:
-   BloqueGenerator.generate() acepta parámetro origen. Si
-   "cronologico" → "# Bloque cronológico N". Si "externo" →
-   "# Bloque externo N" + "**Source:** ampliar_contexto".
-   (NOTA: bug conocido — _integrar_documento no propaga origen,
-   se corrige en v6.15, ver documento consolidado AP24).
-
-G) F8 — 00_estado_actual SOLO PARA CRONOLÓGICO:
-   RecoveryGenerator.generate_all() acepta origen. Si "externo",
-   omite EstadoGenerator (no genera 00_estado_actual.md).
-   (NOTA: bug de diseño conocido — la condición debería depender
-   de estructura="cronologico", no de origen. Se corrige en v6.15,
-   ver documento consolidado AP25 + L021).
-
-H) F9 — ORDENAMIENTO: BLOQUES EXTERNOS AL FINAL:
-   BlockPacker.pack_combined() empaqueta cronológicos primero
-   (bloque_01..N) y externos al final (bloque_N+1..M) en orden
-   de entrada.
-
-DOCUMENTOS INCLUIDOS:
-
-- Documentos/spec_recuperacion_contexto_v6.14.md (spec con 7
-  problemas, 19 pasos, 5 categorías, 26 criterios).
-- Documentos/plan_refactorizacion_v6.14.md (plan con 11 fases
-  F1-F11, modo Actuador+Crítico v1.6).
-- retorno/documento_consolidado.md (6 lecciones L018-L023,
-  6 anti-patrones AP24-AP29, 4 patrones P12-P15, 1 decisión D8
-  ya cosechada por agente EP en estrategia v1.6.1).
+3. El repositorio COMPLETO de contexto_zai (entrega meta-proyecto:
+   todos los archivos, modificados o no, con reemplazo total en la
+   PC del Director).
 
 ------------------------------------------------------------
-  QUÉ DEBES HACER (3 PASOS)
+  QUÉ CONTIENE ESTA ACTUALIZACIÓN (v7.1.2)
 ------------------------------------------------------------
 
-PASO 1: Descomprime el .zip y aplica los archivos al repo contexto_zai
----------------------------------------------------------------------
+Esta entrega es la RE-IMPLEMENTACIÓN del EPI (Especificación + Plan
++ Implementación) del ciclo v7.1, ejecutada con el modo skill v1.7
+del DCEPI y apoyándose en la estrategia v1.8 (motor único de
+guardrails, GH-05/GH-06/GH-07/GH-08).
 
-a) Descomprime este .zip en una carpeta temporal de tu PC.
+ORIGEN: el ciclo v7.1.0 (sesión 17 del worklog) dejó 7 fallos
+detectados en el ciclo de autonomía del daemon. El Director ordenó
+re-implementar la v7.1 para corregirlos.
 
-b) Ejecuta el script de entrega update_czai.ps1:
-   Abre PowerShell como Administrador y ejecuta:
+LOS 7 BUGS CORREGIDOS (B1-B7):
 
-   powershell -ExecutionPolicy Bypass -File .\update_czai.ps1 -EntregaDir .
+  B1 — auditar_workspace_completo no expuesto en la API del daemon
+       SÍNTOMA: curl /auditar-workspace devolvía 404
+       FIX:    nuevo endpoint POST /auditar-workspace que invoca
+               AuditorWorkspace.auditar_completitud y devuelve
+               {carencias, pending_tasks, total_carencias}
 
-   El script:
-   - Localiza el .zip de mayor versión (contexto_zai_v6.14.zip)
-   - Verifica el MANIFIESTO_ENTREGA.txt (SHA256, umbral cero)
-   - Reemplazo total del repo local
-   - Publica en GitHub (commit + push origin main)
-   - Genera el informe DIFF_ENTREGA en Descargas
+  B2 — pending_tasks no persistidas a _pending_tasks.json
+       SÍNTOMA: /pending-tasks devolvía {tasks: []} aunque la
+                auditoría detectaba 52-64 carencias
+       FIX:    auditar_completitud ahora PERSISTE el archivo
+               _pending_tasks.json con esquema
+               {tasks: [...], total: N, updated_at: ISO8601}
 
-c) Si el veredicto del script es VERDE, la entrega quedó aplicada.
-   Si es ROJO, NO se aplica y vuelve al DCEPI con el informe.
+  B3 — /status no reporta carencias por tipo
+       SÍNTOMA: solo devolvía completed/pending/total de bloques
+       FIX:    /status ampliado con carencias_total y
+               carencias_por_tipo (backward compatible)
 
-PASO 2: Verifica que todo quedó bien
--------------------------------------
+  B4 — despachar_por_tipo no tiene endpoint en el daemon
+       SÍNTOMA: el bucle D7 con tipado no se podía invocar vía API
+       FIX:    nuevo endpoint POST /despachar-pending-tasks que
+               invoca despachar_por_tipo por cada tarea con tipo,
+               re-audita y devuelve {despachadas, exitosas, fallidas,
+               detalles, carencias_restantes}
 
-a) Entra a GitHub en tu navegador:
-   https://github.com/Juank6507/contexto_zai
+  B5 — discrepancia _daemon_status.json ↔ /status
+       SÍNTOMA: 9 vs 8 completados
+       FIX:    el daemon persiste _daemon_status.json tras operaciones
+               que cambian el workspace, con {status, completados,
+               pendientes, total_bloques, total_carencias, timestamp,
+               updated_at}. status toma valores
+               running|waiting_for_agent|done
 
-b) Verás el último commit con el mensaje:
-   "v6.14: ..."
+  B6 — verificación F2.2 con comillas incompatibles
+       SÍNTOMA: el grep de F2.2 fallaría en Gauntlet determinista
+       FIX:    enmienda formal al header de spec v7.1 (versión 7.1
+               con enmienda v7.1.2); el grep de F2.2 ya acepta
+               comillas simples o dobles (['\"])
 
-c) Verifica que la carpeta Documentos/ contiene:
-   - spec_recuperacion_contexto_v6.14.md
-   - plan_refactorizacion_v6.14.md
-   - spec_recuperacion_contexto_v6.13.md (histórica)
-   - plan_refactorizacion_v6.13.md (histórica)
+  B7 — disconnect auditoría in-memory ↔ _pending_tasks.json
+       SÍNTOMA: la auditoría generaba pending_tasks en su resultado
+                pero NUNCA las escribía al archivo
+       FIX:    la persistencia ocurre DENTRO de auditar_completitud
+               (no en el daemon), de modo que cualquier invocador
+               (daemon, CLI, tests) obtiene el mismo efecto
 
-d) Verifica que retorno/documento_consolidado.md existe con:
-   - 6 lecciones aprendidas (L018-L023)
-   - 6 anti-patrones (AP24-AP29)
-   - 4 patrones recurrentes (P12-P15)
+GAUNTLET DETERMINISTA (GH-07): 20/20 criterios de aceptación
+verificados mecánicamente con curl/grep/python3 -c contra el
+workspace real (/home/z/my-project/contexto_recuperacion/, 22
+bloques, 52 carencias detectadas).
 
-PASO 3: Re-clona en el sandbox Linux del agente CZAI
------------------------------------------------------
+GAUNTLET GH-08 (cierre carencias_total == 0): NO alcanzado por
+limitación EXTERNA (LLM proxy rate-limited HTTP 429). Las 52
+carencias son: 11 header_bloque + 11 resumen_bloque +
+28 auxiliar_bloque + 2 seccion_estado. Cuando el Director
+restablezca la cuota del proxy, ejecutar
+POST /despachar-pending-tasks (max_iter=5) hasta llegar a
+carencias_total == 0.
 
-Tras confirmar el push a GitHub, el agente CZAI debe re-clonar:
-
-   cd /home/z/my-project
-   rm -rf contexto_zai
-   git clone https://github.com/Juank6507/contexto_zai.git contexto_zai
-
-Esto completa el ciclo I.3.c (cosecha GitHub) y I.3.e (re-clonado final).
+VEREDICTO CRÍTICO: APROBADO. Los 7 bugs están corregidos. El
+cierre GH-08 queda pendiente por causa externa, no por bug de
+v7.1.2.
 
 ------------------------------------------------------------
-  BUGS CONOCIDOS (no bloquean la entrega, se corrigen en v6.15)
+  CÓMO INSTALAR (en Windows del Director)
 ------------------------------------------------------------
 
-1. F7 bug: _integrar_documento() no propaga origen="externo" a
-   BloqueGenerator.generate(). Los bloques externos se generan con
-   cabecera vieja "# Bloque temático: documento_externo_N".
-   Ver anti-patrón AP24 en retorno/documento_consolidado.md.
+1. Descarga este .zip a tu carpeta de Descargas.
 
-2. F8 bug de diseño: la generación de 00_estado_actual,
-   02_decisiones, 03_objetivo depende de origen="externo" en vez
-   de estructura="cronologico". Un archivo externo con estructura
-   cronológica NO debería omitir estos 4 archivos.
-   Ver anti-patrón AP25 + lección L021 en retorno/documento_consolidado.md.
+2. Abre PowerShell (no hace falta administrador).
 
-3. C14 (Gauntlet 100% datos reales) no pasa: 14/50 bloques
-   enriquecidos por limitación externa (cuota Z.ai HTTP 429).
-   El bucle D7 MAX_ITER_W3=5 funcionó perfectamente en los 14
-   bloques procesados (3 bloques pasaron W3 en intento 2-3 con
-   feedback al LLM).
+3. Pega esta sentencia (extrae el script del .zip y lo ejecuta):
+
+   $z = Join-Path $env:USERPROFILE "Downloads\contexto_zai_v7.1.2.zip"
+   $t = Join-Path $env:TEMP "czai_v711_release"
+   if (Test-Path $t) { Remove-Item $t -Recurse -Force }
+   Expand-Archive -Path $z -DestinationPath $t -Force
+   & (Join-Path $t "update_czai.ps1") -ZipPath $z -RepoDir "C:\Python\Proyectos\contexto_zai"
+
+4. El script pregunta con valores predeterminados (Enter = aceptar):
+   - Carpeta del .zip (predeterminada: Descargas)
+   - Carpeta del repo local (predeterminada: C:\Python\Proyectos\contexto_zai)
+   - Repo GitHub (predeterminado: Juank6507/contexto_zai)
+
+5. El script ejecuta los 12 pasos:
+   (1) detecta el .zip  (2) detecta el repo local
+   (3) confirma valores  (4) borra el repo local (conserva .git)
+   (5) descomprime el .zip  (6) valida contenido (SHA256, umbral cero)
+   (7) valida funcionamiento (sentencias de prueba v7.1.2)
+   (8) valida portabilidad (C1-C8, NH29)
+   (9) si pasa 100% -> paso 10; si no -> .txt con el problema
+   (10) re-limpieza + re-descompresión (repo queda EXACTO al .zip)
+   (11) git commit + push a GitHub
+   (12) diff de triple igualdad .zip <-> repo local <-> GitHub
+
+6. El informe final se guarda SIEMPRE en Descargas:
+   DIFF_ENTREGA_contexto_zai_v7.1.2.txt
 
 ------------------------------------------------------------
-  SI TIENES PROBLEMAS
+  SENTENCIAS DE PRUEBA v7.1.2 (las que viajan en el script)
 ------------------------------------------------------------
 
-Si algo falla al hacer git push, probablemente es porque no tienes
-configuradas tus credenciales de GitHub en tu computadora.
+El script ejecuta estas sentencias en Windows para verificar el
+funcionamiento de v7.1.2:
 
-Para configurarlas, ejecuta en la terminal:
+  # Tests v7.0 (regresión):
+  python -c "import pipeline as p; assert not hasattr(p, 'EnriquecimientoOrquestador'); print('OK A1')"
+  python -c "from pipeline_cascada import CascadaAccesoLLM; from pipeline_w3 import CicloW3; ..."
+  python -c "from platforms.zai.zai_llm import ZaiLLM; assert llm.get_default_model_heavy() == 'glm-4-plus'"
+  python -c "from coordinador.recogeder_respuestas import RecogedorRespuestas; ..."
+  python -c "from coordinador.integrador_respuestas import IntegradorRespuestas; ..."
+  python -c "from pipeline_archivos import SubprocesoArchivos; ..."
+  python -c "import inspect; from pipeline_archivos import SubprocesoArchivos; ..."
 
-   git config --global user.name "Tu Nombre"
-   git config --global user.email "tu@email.com"
+  # Tests v7.1.2 (nuevos):
+  python -c "import dataclasses; from models import SubagentTask; f = {x.name for x in dataclasses.fields(SubagentTask)}; assert 'tipo' in f; print('OK v7.1.2 AUD.3')"
+  python -c "from pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, ...; assert CicloW3.ejecutar_subagente_generacion; ..."
+  python -c "from pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; ..."
+  python -c "from pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; ..."
+  python -c "import inspect; from pipeline_auditoria import AuditorWorkspace; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert '_pending_tasks.json' in src; ..."
 
-Si necesitas ayuda, dile al agente Z.ai:
-"No pude hacer git push. Ayúdame a configurar mis credenciales de GitHub."
+  # Tests E2E:
+  python -c "from pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')"
+  python -c "from generation.indice_generator import IndiceGenerator; ..."
+  python -c "from models import ThematicBlock, Exchange, Message, MessageRole; ...; print('OK v7.1.2 F2.3:', ps)"
 
-============================================================
-  FIN DE LAS INSTRUCCIONES
-============================================================
+------------------------------------------------------------
+  ARCHIVOS MODIFICADOS (alcance quirúrgico, NH18)
+------------------------------------------------------------
+
+  1. Documentos/spec_recuperacion_contexto_v7.1.md (F1: enmienda v7.1.2)
+  2. pipeline_auditoria.py (F2: persiste _pending_tasks.json)
+  3. mini-services/pipeline-daemon/index.py (F3-F6: nuevos endpoints
+     /auditar-workspace y /despachar-pending-tasks, _read_status
+     ampliado, _persistir_daemon_status)
+
+NOTA: el daemon mini-services/pipeline-daemon/index.py vive en el
+workspace del agente (/home/z/my-project/mini-services/), NO en el
+repo contexto_zai. La entrega del daemon viaja aparte en el zip
+de staging del sandbox. Para el repo contexto_zai, los archivos
+modificados son los 2 primeros + worklog.md (sesión 18).
+
+------------------------------------------------------------
+  ARCHIVOS CREADOS (documentación)
+------------------------------------------------------------
+
+  - Documentos/spec_recuperacion_contexto_v7.1.2.md (492 líneas)
+  - Documentos/plan_refactorizacion_v7.1.2.md (706 líneas)
+
+------------------------------------------------------------
+  FACTOR 6 DE PROTECCIÓN (NO se toca)
+------------------------------------------------------------
+
+  - Grafo de cascada W1 → W2 → N3 (pipeline_cascada.py)
+  - Ciclo W3 interno con Crítico (_ciclo_w3 en pipeline_w3.py)
+  - Bucle D7 existente (pipeline_d7.py)
+  - 4 prompts y 4 validadores v7.1.0 (PROMPT_FUSIONADO_W1W2W3,
+    PROMPT_OBJETIVO_DESDE_RESUMENES, PROMPT_D4_RESTRICCIONES,
+    PROMPT_A3_ERRORES, PROMPT_A4_INSTRUCCIONES y sus validadores)
+  - 7 pasos del pipeline (pipeline.py)
+  - models.py (Exchange, Message, ThematicBlock, SubagentTask)
+
+------------------------------------------------------------
+  PENDIENTE PARA EL DIRECTOR
+------------------------------------------------------------
+
+  1. I.3.b: validar en Windows ejecutando la sentencia de
+     lanzamiento (arriba, paso 3).
+  2. I.3.c: el script ejecuta git push automáticamente en paso 11.
+  3. I.3.e: tras confirmar el push, re-clonar contexto_zai desde
+     GitHub.
+  4. Gauntlet GH-08: cuando el proxy LLM no esté rate-limited,
+     ejecutar POST /despachar-pending-tasks (max_iter=5) hasta
+     carencias_total == 0.
+
+------------------------------------------------------------
+  Trazabilidad
+------------------------------------------------------------
+
+  - Spec:    Documentos/spec_recuperacion_contexto_v7.1.2.md (492 líneas)
+  - Plan:    Documentos/plan_refactorizacion_v7.1.2.md (706 líneas)
+  - Worklog: worklog.md (sesión 18, entrada completa)
+  - Meta:    estrategia/meta/spec_estrategia_v1.8.md (motor único,
+             GH-05/GH-06/GH-07/GH-08)
+  - Modo:    DCEPI modo skill v1.7 (subagentes E → P → I secuenciales)

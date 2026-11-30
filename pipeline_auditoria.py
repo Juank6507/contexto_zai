@@ -395,6 +395,30 @@ class AuditorWorkspace:
         # v7.1 F6/AUD.1: auditoría completa del workspace → pending_tasks con tipo.
         workspace_audit = AuditorWorkspace.auditar_workspace_completo(workspace_dir)
 
+        # v7.1.1 B2/B7: persistir _pending_tasks.json como efecto secundario
+        # DENTRO de auditar_completitud (no en el daemon). Cualquier invocador
+        # (daemon, CLI, tests) obtiene el mismo efecto en disco. La
+        # auditoría sigue siendo detección pura (P1 conciliado); la
+        # persistencia es un side-effect, no ejecución.
+        from datetime import datetime, timezone
+        pending_serializadas = [
+            task.model_dump(mode="json") if hasattr(task, "model_dump") else dict(task)
+            for task in workspace_audit["pending_tasks"]
+        ]
+        _pending_path = Path(workspace_dir) / "_pending_tasks.json"
+        _pending_payload = {
+            "tasks": pending_serializadas,
+            "total": workspace_audit["total_carencias"],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            _pending_path.write_text(
+                _json_module.dumps(_pending_payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception as exc:  # pragma: no cover - best-effort persistencia
+            logger.warning("v7.1.1 B2: no se pudo persistir _pending_tasks.json: %s", exc)
+
         return {
             "completos": bloques["completos"],
             "incompletos": bloques["incompletos"],

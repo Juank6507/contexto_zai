@@ -69,30 +69,48 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.1"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "7.1.2"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
 
-# (a) Contenido requerido de la entrega (regimen I.3.a: solo modificados + tests + E2E completos)
+# (a) Contenido requerido de la entrega (regimen I.3.a: meta-proyecto CZAI = entrega COMPLETA)
 $ArchivosRequeridos = @(
-    # <<ARCHIVOS_ENTREGA: una ruta relativa por linea, tal como viajan en el .zip>>
+    "Documentos/spec_recuperacion_contexto_v7.1.md",
+    "Documentos/spec_recuperacion_contexto_v7.1.1.md",
+    "Documentos/plan_refactorizacion_v7.1.1.md",
+    "pipeline_auditoria.py",
+    "pipeline_w3.py",
+    "pipeline_d7.py",
+    "pipeline_archivos.py",
+    "models.py",
+    "generation/estado_generator.py",
+    "worklog.md",
+    "update_czai.ps1",
+    "MANIFIESTO_ENTREGA.txt",
+    "1-LEER-PRIMERO.txt"
 )
 
 # (b) Funcionamiento en Windows: sentencias de prueba y tests E2E (datos reales, R4/NH25)
 $SentenciasPrueba = @(
-    "cd /d $RutaLocalProyecto && python -c `"import contexto_zai.pipeline as p; assert not hasattr(p, 'EnriquecimientoOrquestador'); print('OK A1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_cascada import CascadaAccesoLLM; from contexto_zai.pipeline_w3 import CicloW3; from contexto_zai.pipeline_d7 import CicloD7; from contexto_zai.pipeline_archivos import SubprocesoArchivos; from contexto_zai.pipeline_auditoria import AuditorWorkspace; print('OK A2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.platforms.interfaces import PlatformAuth, PlatformChat, PlatformLinks, PlatformLLM; from contexto_zai.platforms.zai.zai_llm import ZaiLLM; assert issubclass(ZaiLLM, PlatformLLM); print('OK B1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.platforms.zai.zai_llm import ZaiLLM; llm = ZaiLLM(); assert llm.get_default_model_heavy() == 'glm-4-plus'; print('OK B5')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.recogedor_respuestas import RecogedorRespuestas; import inspect; src = inspect.getsource(RecogedorRespuestas.limpiar); assert '_AUXILIAR_SUFFIXES' in src; print('OK D2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.integrador_respuestas import IntegradorRespuestas; assert hasattr(IntegradorRespuestas, '_integrar_enriquecer_bloque'); print('OK D1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_archivos import SubprocesoArchivos; assert hasattr(SubprocesoArchivos, '_reemplazar_placeholders_objetivo'); print('OK D4')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_archivos import SubprocesoArchivos; src = inspect.getsource(SubprocesoArchivos._generar_archivos_recuperacion); assert 'urlopen' not in src; assert 'EstadoGenerator' in src; print('OK A5')`""
+    "cd /d $RutaLocalProyecto && python -c `"import pipeline as p; assert not hasattr(p, 'EnriquecimientoOrquestador'); print('OK A1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline_cascada import CascadaAccesoLLM; from pipeline_w3 import CicloW3; from pipeline_d7 import CicloD7; from pipeline_archivos import SubprocesoArchivos; from pipeline_auditoria import AuditorWorkspace; print('OK A2')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from platforms.interfaces import PlatformAuth, PlatformChat, PlatformLinks, PlatformLLM; from platforms.zai.zai_llm import ZaiLLM; assert issubclass(ZaiLLM, PlatformLLM); print('OK B1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from platforms.zai.zai_llm import ZaiLLM; llm = ZaiLLM(); assert llm.get_default_model_heavy() == 'glm-4-plus'; print('OK B5')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from coordinador.recogedor_respuestas import RecogedorRespuestas; import inspect; src = inspect.getsource(RecogedorRespuestas.limpiar); assert '_AUXILIAR_SUFFIXES' in src; print('OK D2')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from coordinador.integrador_respuestas import IntegradorRespuestas; assert hasattr(IntegradorRespuestas, '_integrar_enriquecer_bloque'); print('OK D1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline_archivos import SubprocesoArchivos; assert hasattr(SubprocesoArchivos, '_reemplazar_placeholders_objetivo'); print('OK D4')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import inspect; from pipeline_archivos import SubprocesoArchivos; src = inspect.getsource(SubprocesoArchivos._generar_archivos_recuperacion); assert 'urlopen' not in src; assert 'EstadoGenerator' in src; print('OK A5')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import dataclasses; from models import SubagentTask; f = {x.name for x in dataclasses.fields(SubagentTask)}; assert 'tipo' in f; print('OK v7.1.1 AUD.3')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, PROMPT_D4_RESTRICCIONES, PROMPT_A3_ERRORES, PROMPT_A4_INSTRUCCIONES; assert CicloW3.ejecutar_subagente_generacion; assert CicloW3._validar_objetivo_critico; assert CicloW3._validar_d4_critico; assert CicloW3._validar_a3_critico; assert CicloW3._validar_a4_critico; print('OK v7.1.1 F5.3/F6.2')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; assert callable(despachar_por_tipo); print('OK v7.1.1 AUD.4')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; assert AuditorWorkspace.auditar_completitud; print('OK v7.1.1 AUD.1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import inspect; from pipeline_auditoria import AuditorWorkspace; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert '_pending_tasks.json' in src; assert 'updated_at' in src; print('OK v7.1.1 B2/B7')`""
 )
 $TestsE2E = @(
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.generation.indice_generator import IndiceGenerator; import inspect; src = inspect.getsource(IndiceGenerator._find_tokens_for_tema); assert 'n/a' in src; print('OK D5')`""
+    "cd /d $RutaLocalProyecto && python -c `"from pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from generation.indice_generator import IndiceGenerator; import inspect; src = inspect.getsource(IndiceGenerator._find_tokens_for_tema); assert 'n/a' in src; print('OK D5')`"",
+    "cd /d $RutaLocalProyecto && python -c `"from models import ThematicBlock, Exchange, Message, MessageRole; m1 = Message(seq=1, role=MessageRole.USER, timestamp=1788482830, content='x'); m2 = Message(seq=2, role=MessageRole.USER, timestamp=1788854700, content='y'); ex1 = Exchange(id=1, director_msg=m1, topic='t', start_timestamp=1788482830, end_timestamp=1788482900); ex2 = Exchange(id=2, director_msg=m2, topic='t', start_timestamp=1788854700, end_timestamp=1788854800); b = ThematicBlock(filename='b.md'); b.add_exchange(ex2); b.add_exchange(ex1); ps = b.period_str; assert '2026' in ps and '->' in ps; print('OK v7.1.1 F2.3:', ps)`""
 )
 
 # (c) Condiciones previas (I.3.c): cada comando debe terminar en exit 0 para cumplir
@@ -220,12 +238,6 @@ function Test-Precondiciones {
 function Test-Funcionamiento {
     Write-Host "  (b) Funcionamiento en Windows (I.3.b)..." -ForegroundColor White
     $fallos = @()
-
-    # v7.1 fix: PYTHONPATH al directorio padre del repo para imports contexto_zai.
-    if ($RutaLocalProyecto -and (Test-Path $RutaLocalProyecto)) {
-        $env:PYTHONPATH = Split-Path $RutaLocalProyecto -Parent
-        Write-Host "  PYTHONPATH seteado a: $env:PYTHONPATH" -ForegroundColor DarkGray
-    }
 
     if ($SkipTests) {
         Write-Check "C4" "funcionamiento OMITIDO por -SkipTests (diagnostico)" $false
@@ -374,6 +386,13 @@ function Remove-RepoLocal ($RepoLocal) {
     if (-not (Test-Path $RepoLocal)) {
         New-Item -ItemType Directory -Path $RepoLocal -Force | Out-Null
     } else {
+        # v7.1.2 fix: limpiar atributos read-only de TODO el contenido (incluido .git)
+        # antes de borrar. En Windows, .git/objects tiene archivos read-only que
+        # impiden tanto Remove-Item como Expand-Archive posterior. El .git se conserva
+        # pero se le quita el read-only para que operaciones posteriores no fallen.
+        Get-ChildItem -Path $RepoLocal -Force -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
+            try { $_.Attributes = 'Normal' } catch {}
+        }
         Get-ChildItem -Path $RepoLocal -Force | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force
     }
     Write-Check "P6" "repo local limpio (conserva .git): $RepoLocal" $true
@@ -381,6 +400,13 @@ function Remove-RepoLocal ($RepoLocal) {
 
 function Expand-Zip ($ZipPath, $RepoLocal) {
     # Pasos 7 y 10: descomprime todo el .zip en el repo local (se espera raiz plana)
+    # v7.1.2 fix: limpiar read-only de .git conservado antes de descomprimir, por si
+    # el zip trae archivos que colisionan con .git existente (defensivo).
+    if (Test-Path (Join-Path $RepoLocal ".git")) {
+        Get-ChildItem -Path (Join-Path $RepoLocal ".git") -Force -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
+            try { $_.Attributes = 'Normal' } catch {}
+        }
+    }
     Expand-Archive -Path $ZipPath -DestinationPath $RepoLocal -Force
     Write-Check "P7" ".zip descomprimido integro en el repo local" $true
 }
