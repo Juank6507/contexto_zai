@@ -1,9 +1,7 @@
 ======================================================================
-  MANIFIESTO DE ENTREGA — contexto_zai v7.1.2
-  Generado: 2026-11-30T01:33:25.409461+00:00
-  Régimen: meta-proyecto (entrega COMPLETA con reemplazo total)
-  Estrategia: v1.8 (motor único, GH-05/GH-06/GH-07/GH-08)
-  Modo: DCEPI skill v1.7 (subagentes E → P → I secuenciales)
+  MANIFIESTO DE ENTREGA — contexto_zai v7.1.3
+  Generado: 2026-11-30T01:46:59.365766+00:00
+  Fix v7.1.3: PYTHONPATH=parent + pydantic fields + imports contexto_zai.*
   Fix v7.1.2: zip SIN .git + Remove-RepoLocal/Expand-Zip limpian read-only
 ======================================================================
 
@@ -11,7 +9,7 @@ Total de archivos: 231
 
    #  SHA256                                                                TAMAÑO  RUTA
 ----------------------------------------------------------------------------------------------------
-   1  97167c93255b65a0ebc4542ce22bd9145f37d9abf0bd12900247541027c6bba1       11500  1-LEER-PRIMERO.txt
+   1  22894c1a3d617b14496771b19afeabab612cae63ed68711fc86be7b91edf1d96       12232  1-LEER-PRIMERO.txt
    2  159d42ef8c2590de6ab3047f2bdf1bab40f45e3250905973a871052cbf6f617b        7841  Documentos/1-LEER-PRIMERO.txt
    3  fdf3aace60128ac298241210966623a442430c1c50d942ba3206bd7a6330f3d0       15365  Documentos/DIAGNOSTICO_CONSENSO_v4.0.md
    4  b4fb6316bbbbde4c88c58c382d73eca69179315d4bd71189c71c59239fdc7dd2        6162  Documentos/LEEME_INSTALACION.md
@@ -238,25 +236,9 @@ Total de archivos: 231
  225  cc40dca8ae0739f00f449aa9c7d40bae55ac178a88d707a8dd1ae819e5445328       14400  tests/test_v36_e2e.py
  226  e427a24082360f66a5aa0624fb84610fc13081c20fc1621d994f99728a11b892       58911  tests/test_v42_e2e.py
  227  62b082acdc91846a8ff3a63ae345e46c985718e8e668865049b0d465dff7ebec        8707  tests/test_version_graph.py
- 228  1172338d4882c96c151a1ed471bd4818e684cd968265862abed2812f39699f9f       32253  update_czai.ps1
+ 228  849adeab0292c3391b0ad49c6c362192ad211ca5cd7396829494191385dde7cb       33250  update_czai.ps1
  229  8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34        1251  verification/__init__.py
  230  491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38       10999  verification/verifier.py
  231  9859cf73af4ba353adb882c332650acbbbab9f6268c7a64d227b2b4d6c9ce4d7       65020  worklog.md
 ----------------------------------------------------------------------------------------------------
-Total bytes: 3647600
-
-======================================================================
-  ARCHIVOS CLAVE v7.1.2 (verificación Gauntlet GH-07)
-======================================================================
-  Documentos/spec_recuperacion_contexto_v7.1.md           9b7a234df1ee4eb7dfbe22a94c3daa791302c6f452ef326e22c33096446a7c76
-  Documentos/spec_recuperacion_contexto_v7.1.1.md         152ef9c2de84d847252214d3d9e719b0b2a21aa7e3bd28482950e15189cafd27
-  Documentos/plan_refactorizacion_v7.1.1.md               10905740596d77fec2b5aba1a882314440e8a10d0dbcb07dc5449dc977750eb8
-  pipeline_auditoria.py                                   3d11e0730a289ebc3a31a8eab7521d8ed1ee15badba025e3a90f5d6a83f0accd
-  pipeline_w3.py                                          6c82266d9deea81495df6b8edb977c77523e876f1ce71fb5bb6344cdae625be2
-  pipeline_d7.py                                          aaa1828f601423cb63e642a6b40a44cf348af84cabb376f93969a177b6966288
-  pipeline_archivos.py                                    0c495b1a2a1ebdf2a1d491454dab2edc17f4545aa40ac0d068a11b31f35bc03c
-  models.py                                               e5b370c342c24a6932315549bf7061a80313507c0a0cb500ec272b63126a40f7
-  generation/estado_generator.py                          19af44572f0da4111e747444cf51f63637c642ac6cb06f137310c1db3c4ccf19
-  worklog.md                                              9859cf73af4ba353adb882c332650acbbbab9f6268c7a64d227b2b4d6c9ce4d7
-  update_czai.ps1                                         1172338d4882c96c151a1ed471bd4818e684cd968265862abed2812f39699f9f
-  1-LEER-PRIMERO.txt                                      97167c93255b65a0ebc4542ce22bd9145f37d9abf0bd12900247541027c6bba1
+Total bytes: 3649329

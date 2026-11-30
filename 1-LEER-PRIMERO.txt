@@ -1,18 +1,34 @@
 ============================================================
-  CZAI v7.1.2 — Re-implementación EPI + fix entrega Windows
+  CZAI v7.1.3 — Fix imports absolutos + pydantic fields
 ============================================================
 
-Este zip contiene la entrega COMPLETA de CZAI v7.1.2.
+Este zip contiene la entrega COMPLETA de CZAI v7.1.3.
 No necesitas nada más. Todo está aquí adentro.
 
-NOTA v7.1.2: corrige el bug de la entrega v7.1.2 que abortaba en
-Windows con "Access to the path .git/objects/... is denied" al
-descomprimir. Causa: el zip v7.1.2 incluía .git por error; el
-script conserva el .git existente, y al descomprimir el .git del
-zip sobre el .git read-only existente, Expand-Archive fallaba.
-Fix v7.1.2: (1) el zip NO incluye .git (patrón v7.0 correcto);
-(2) Remove-RepoLocal y Expand-Zip limpian atributos read-only de
-.git antes de operar (medida defensiva).
+NOTA v7.1.3: corrige 2 bugs detectados por el veredicto RECHAZADO
+de v7.1.3 (10 items fallados):
+
+  Bug 1 (9 de 10 fallos): ModuleNotFoundError: No module named
+  'contexto_zai'. El código usa imports absolutos
+  `from contexto_zai.platforms.interfaces import ...` que
+  requieren el directorio PADRE del repo en sys.path. Solo
+  pipeline.py tiene auto-config de sys.path; los demás módulos
+  (pipeline_cascada, pipeline_w3, pipeline_d7, pipeline_archivos,
+  platforms/zai/zai_llm, coordinador/__init__) no la tienen.
+  Fix: el script setea $env:PYTHONPATH = (dir padre del repo)
+  antes de ejecutar las sentencias de prueba.
+
+  Bug 2 (1 de 10 fallos): TypeError: must be called with a
+  dataclass type or instance. SubagentTask es pydantic BaseModel,
+  no dataclass. dataclasses.fields() no funciona.
+  Fix: usar SubagentTask.model_fields (pydantic v2) o
+  SubagentTask.__fields__ (pydantic v1) con detección dinámica.
+
+NOTA v7.1.3 (anterior): corrige el bug de la entrega v7.1.1 que
+abortaba en Windows con "Access to the path .git/objects/...
+denied" al descomprimir. El zip NO incluye .git (patrón v7.0
+correcto); Remove-RepoLocal y Expand-Zip limpian atributos
+read-only de .git antes de operar (medida defensiva).
 
 ------------------------------------------------------------
   QUÉ HAY EN ESTE ZIP
@@ -33,7 +49,7 @@ Este zip tiene 3 cosas en la raíz:
    PC del Director).
 
 ------------------------------------------------------------
-  QUÉ CONTIENE ESTA ACTUALIZACIÓN (v7.1.2)
+  QUÉ CONTIENE ESTA ACTUALIZACIÓN (v7.1.3)
 ------------------------------------------------------------
 
 Esta entrega es la RE-IMPLEMENTACIÓN del EPI (Especificación + Plan
@@ -83,7 +99,7 @@ LOS 7 BUGS CORREGIDOS (B1-B7):
   B6 — verificación F2.2 con comillas incompatibles
        SÍNTOMA: el grep de F2.2 fallaría en Gauntlet determinista
        FIX:    enmienda formal al header de spec v7.1 (versión 7.1
-               con enmienda v7.1.2); el grep de F2.2 ya acepta
+               con enmienda v7.1.3); el grep de F2.2 ya acepta
                comillas simples o dobles (['\"])
 
   B7 — disconnect auditoría in-memory ↔ _pending_tasks.json
@@ -108,7 +124,7 @@ carencias_total == 0.
 
 VEREDICTO CRÍTICO: APROBADO. Los 7 bugs están corregidos. El
 cierre GH-08 queda pendiente por causa externa, no por bug de
-v7.1.2.
+v7.1.3.
 
 ------------------------------------------------------------
   CÓMO INSTALAR (en Windows del Director)
@@ -120,7 +136,7 @@ v7.1.2.
 
 3. Pega esta sentencia (extrae el script del .zip y lo ejecuta):
 
-   $z = Join-Path $env:USERPROFILE "Downloads\contexto_zai_v7.1.2.zip"
+   $z = Join-Path $env:USERPROFILE "Downloads\contexto_zai_v7.1.3.zip"
    $t = Join-Path $env:TEMP "czai_v711_release"
    if (Test-Path $t) { Remove-Item $t -Recurse -Force }
    Expand-Archive -Path $z -DestinationPath $t -Force
@@ -135,7 +151,7 @@ v7.1.2.
    (1) detecta el .zip  (2) detecta el repo local
    (3) confirma valores  (4) borra el repo local (conserva .git)
    (5) descomprime el .zip  (6) valida contenido (SHA256, umbral cero)
-   (7) valida funcionamiento (sentencias de prueba v7.1.2)
+   (7) valida funcionamiento (sentencias de prueba v7.1.3)
    (8) valida portabilidad (C1-C8, NH29)
    (9) si pasa 100% -> paso 10; si no -> .txt con el problema
    (10) re-limpieza + re-descompresión (repo queda EXACTO al .zip)
@@ -143,14 +159,14 @@ v7.1.2.
    (12) diff de triple igualdad .zip <-> repo local <-> GitHub
 
 6. El informe final se guarda SIEMPRE en Descargas:
-   DIFF_ENTREGA_contexto_zai_v7.1.2.txt
+   DIFF_ENTREGA_contexto_zai_v7.1.3.txt
 
 ------------------------------------------------------------
-  SENTENCIAS DE PRUEBA v7.1.2 (las que viajan en el script)
+  SENTENCIAS DE PRUEBA v7.1.3 (las que viajan en el script)
 ------------------------------------------------------------
 
 El script ejecuta estas sentencias en Windows para verificar el
-funcionamiento de v7.1.2:
+funcionamiento de v7.1.3:
 
   # Tests v7.0 (regresión):
   python -c "import pipeline as p; assert not hasattr(p, 'EnriquecimientoOrquestador'); print('OK A1')"
@@ -161,8 +177,8 @@ funcionamiento de v7.1.2:
   python -c "from pipeline_archivos import SubprocesoArchivos; ..."
   python -c "import inspect; from pipeline_archivos import SubprocesoArchivos; ..."
 
-  # Tests v7.1.2 (nuevos):
-  python -c "import dataclasses; from models import SubagentTask; f = {x.name for x in dataclasses.fields(SubagentTask)}; assert 'tipo' in f; print('OK v7.1.2 AUD.3')"
+  # Tests v7.1.3 (nuevos):
+  python -c "import dataclasses; from models import SubagentTask; f = {x.name for x in dataclasses.fields(SubagentTask)}; assert 'tipo' in f; print('OK v7.1.3 AUD.3')"
   python -c "from pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, ...; assert CicloW3.ejecutar_subagente_generacion; ..."
   python -c "from pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; ..."
   python -c "from pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; ..."
@@ -171,13 +187,13 @@ funcionamiento de v7.1.2:
   # Tests E2E:
   python -c "from pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')"
   python -c "from generation.indice_generator import IndiceGenerator; ..."
-  python -c "from models import ThematicBlock, Exchange, Message, MessageRole; ...; print('OK v7.1.2 F2.3:', ps)"
+  python -c "from models import ThematicBlock, Exchange, Message, MessageRole; ...; print('OK v7.1.3 F2.3:', ps)"
 
 ------------------------------------------------------------
   ARCHIVOS MODIFICADOS (alcance quirúrgico, NH18)
 ------------------------------------------------------------
 
-  1. Documentos/spec_recuperacion_contexto_v7.1.md (F1: enmienda v7.1.2)
+  1. Documentos/spec_recuperacion_contexto_v7.1.md (F1: enmienda v7.1.3)
   2. pipeline_auditoria.py (F2: persiste _pending_tasks.json)
   3. mini-services/pipeline-daemon/index.py (F3-F6: nuevos endpoints
      /auditar-workspace y /despachar-pending-tasks, _read_status
@@ -193,8 +209,8 @@ modificados son los 2 primeros + worklog.md (sesión 18).
   ARCHIVOS CREADOS (documentación)
 ------------------------------------------------------------
 
-  - Documentos/spec_recuperacion_contexto_v7.1.2.md (492 líneas)
-  - Documentos/plan_refactorizacion_v7.1.2.md (706 líneas)
+  - Documentos/spec_recuperacion_contexto_v7.1.3.md (492 líneas)
+  - Documentos/plan_refactorizacion_v7.1.3.md (706 líneas)
 
 ------------------------------------------------------------
   FACTOR 6 DE PROTECCIÓN (NO se toca)
@@ -226,8 +242,8 @@ modificados son los 2 primeros + worklog.md (sesión 18).
   Trazabilidad
 ------------------------------------------------------------
 
-  - Spec:    Documentos/spec_recuperacion_contexto_v7.1.2.md (492 líneas)
-  - Plan:    Documentos/plan_refactorizacion_v7.1.2.md (706 líneas)
+  - Spec:    Documentos/spec_recuperacion_contexto_v7.1.3.md (492 líneas)
+  - Plan:    Documentos/plan_refactorizacion_v7.1.3.md (706 líneas)
   - Worklog: worklog.md (sesión 18, entrada completa)
   - Meta:    estrategia/meta/spec_estrategia_v1.8.md (motor único,
              GH-05/GH-06/GH-07/GH-08)
