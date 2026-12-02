@@ -158,6 +158,28 @@ class SubprocesoArchivos:
             estado_path.write_text(estado_content, encoding="utf-8")
             archivos_generados.append("00_estado_actual.md")
             logger.info("v7.0 F5 (D1-A5) paso 1: 00_estado_actual.md generado por EstadoGenerator")
+            # v7.2 F4 (item 10, cambio documental — no destructivo): la
+            # sección G0.A del ``00_estado_actual.md`` se lee como espejo
+            # de la sección ``## G0.A`` del ``03_objetivo_proyecto.md``
+            # (NO se regenera independiente; NO devuelve el archivo 03
+            # entero como hacía v4.3-v7.1). La sección G0.B solo incluye
+            # RESUMENES de los bloques del **tema activo** (NO de todos).
+            #
+            # La lógica delega en ``EstadoGenerator._build_g0_a`` (extrae
+            # la sección ``## G0.A`` hasta ``## G0.B``/``## G0.C`` o fin
+            # de archivo) y ``EstadoGenerator._build_g0_b`` (recibe
+            # ``tema_actual`` desde ``generate()`` que lo calcula desde
+            # ``ultimo_exchange_real.topic``; si viene vacío, hace
+            # fallback a ``_tema_activo_por_timestamp(ws)`` que itera
+            # ``_metadata.json["tema_a_archivo"]`` y devuelve el tema con
+            # el bloque físico de mayor ``end_timestamp``).
+            #
+            # La variable local ``tema_actual`` declarada arriba (líneas
+            # 118-127) NO se pasa a ``generate()`` — es un hint de
+            # backward-compat que se conserva por si futuras fases quieren
+            # usarlo, pero el cálculo canónico del tema activo lo hace
+            # ``EstadoGenerator`` desde los intercambios reales o desde
+            # ``_tema_activo_por_timestamp`` (v7.2 F4).
         except Exception as e:
             logger.warning("v7.0 F5 (D1-A5) paso 1 falló: %s", e)
 
@@ -321,6 +343,17 @@ class SubprocesoArchivos:
                     status="waiting_for_agent",
                     tarea_actual="Nivel 3 — agente CZAI debe ejecutar pending_tasks (iteración 2)",
                 )
+                # v7.2 F9 (item 9, invariante e): este punto es N3-consistente
+                # — ``status="waiting_for_agent"`` se marca solo después de
+                # que N3 (cascada._nivel3_subagentes) publicó pending_tasks
+                # (vía ``_enriquecer_bloques_con_fallback`` que llama
+                # ``CicloW3._ciclo_w3`` → ``CascadaAccesoLLM.procesar_tarea``
+                # → ``_nivel3_subagentes``). N1 (worker Bun) y N2 (proxy
+                # Z.ai) NO pueden marcar este estado. La regla A5 del
+                # worklog canónico (sesión 18) formaliza la autonomía del
+                # agente CZAI: lee ``_daemon_status.json["status"]`` y, si
+                # es ``"waiting_for_agent"``, ejecuta las pending_tasks
+                # automáticamente (sin pedir permiso al Director).
                 # v7.0 F4: serializar las pending_tasks completas en la respuesta HTTP
                 # para que el agente CZAI reciba todo en una sola respuesta y sepa
                 # exactamente qué hacer sin tener que leer _pending_tasks.json.

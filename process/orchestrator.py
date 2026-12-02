@@ -57,6 +57,16 @@ class OrchestratorResult:
         exchanges_processed: Intercambios procesados.
         files_generated: Archivos generados/actualizados.
         error: Mensaje de error si falló.
+        pending_tasks: SubagentTask diferidas para el agente principal.
+        reason: v7.2 F7 (item 2) — motivo legible cuando ``success=False``.
+            Para el Caso 4 (chat_id real != chat_id metadata y workspace
+            existe), toma el valor
+            ``"workspace_exists_chat_id_differs"`` y ``opciones`` lista
+            las 4 opciones que el Director elige.
+        opciones: v7.2 F7 (item 2) — lista de dicts con las 4 opciones
+            que el Director elige cuando el Caso 4 devuelve
+            ``reason="workspace_exists_chat_id_differs"``. Vacía cuando
+            no aplica.
     """
 
     success: bool
@@ -65,10 +75,18 @@ class OrchestratorResult:
     files_generated: int = 0
     error: str = ""
     pending_tasks: list = None  # H9: SubagentTask diferidas para el agente principal
+    # v7.2 F7 (item 2): nuevos campos para devolver opciones al Director
+    # cuando el Caso 4 (chat_id real != chat_id metadata y workspace
+    # existe) presenta las 4 opciones en vez de ejecutar RecoveryCycle
+    # directo.
+    reason: str = ""
+    opciones: list = None
 
     def __post_init__(self):
         if self.pending_tasks is None:
             self.pending_tasks = []
+        if self.opciones is None:
+            self.opciones = []
 
 class Orchestrator:
     """Orquesta la activación del proceso de recuperación.
@@ -188,13 +206,61 @@ class Orchestrator:
                 )
                 result = self._ejecutar_incremental()
             else:
-                # Caso 4: otro chat distinto → RecoveryCycle
+                # Caso 4: otro chat distinto → v7.2 F7 (item 2): NO
+                # ejecutar RecoveryCycle directo. Devolver opciones al
+                # Director para que decida:
+                #   1. Sobrescribir (recovery con force_rebuild=true).
+                #   2. Actualizar desde la misma fuente (incremental).
+                #   3. Ampliar desde otra fuente (ampliar_contexto).
+                #   4. Actualizar desde el chat actual (incremental
+                #      desde el chat actual).
+                # Invariante (f) de la spec v7.2: cuando ``chat_id_actual
+                # != chat_id_metadata`` y el workspace existe,
+                # ``Orchestrator.activate()`` devuelve opciones, no decide
+                # automáticamente.
                 logger.info(
-                    "Caso 4 (otro chat: metadata=%s, actual=%s): RecoveryCycle",
+                    "Caso 4 (otro chat: metadata=%s, actual=%s): "
+                    "v7.2 F7 — devolviendo 4 opciones al Director.",
                     (chat_id_metadata or "")[:12],
                     (chat_id_real or "")[:12],
                 )
-                result = self._ejecutar_recovery(chat_label)
+                return OrchestratorResult(
+                    success=False,
+                    reason="workspace_exists_chat_id_differs",
+                    opciones=[
+                        {
+                            "opcion": 1,
+                            "descripcion": (
+                                "Sobrescribir el contexto existente "
+                                "(crear nuevo desde fuente elegida)"
+                            ),
+                            "accion": "recovery_force_rebuild",
+                        },
+                        {
+                            "opcion": 2,
+                            "descripcion": (
+                                "Actualizar desde la misma fuente "
+                                "(si la fuente original era el chat actual)"
+                            ),
+                            "accion": "incremental_misma_fuente",
+                        },
+                        {
+                            "opcion": 3,
+                            "descripcion": (
+                                "Ampliar desde otra fuente "
+                                "(añadir sin pisar)"
+                            ),
+                            "accion": "ampliar_otra_fuente",
+                        },
+                        {
+                            "opcion": 4,
+                            "descripcion": (
+                                "Actualizar desde el chat actual"
+                            ),
+                            "accion": "incremental_chat_actual",
+                        },
+                    ],
+                )
 
         # v6.14 F2 (criterio 17): la auditoría final (sincronizar_registro +
         # auditar_completitud) YA NO corre aquí dentro de orch.activate() ANTES
@@ -454,8 +520,11 @@ if __name__ == "__main__":
                 assert result_t8.cycle_used == "incremental"
         print(f"[OK] F1 Caso 2/3 (mismo chat): IncrementalCycle")
 
-    # Test 9 (v4.4 F1): Caso 4 (otro chat distinto) → RecoveryCycle
-    # Metadata existe con chat_id="A", llega chat_id="B" → debe ir a recovery.
+    # Test 9 (v4.4 F1 → v7.2 F7): Caso 4 (otro chat distinto) →
+    # v7.2 F7 devuelve OrchestratorResult(success=False,
+    # reason="workspace_exists_chat_id_differs", opciones=[4 entradas]).
+    # Metadata existe con chat_id="A", llega chat_id="B" → el Caso 4
+    # NO ejecuta RecoveryCycle directo: devuelve opciones al Director.
     with tempfile.TemporaryDirectory() as tmpdir:
         import json as _json_t9
         (Path(tmpdir) / "_metadata.json").write_text(_json_t9.dumps({
@@ -476,10 +545,22 @@ if __name__ == "__main__":
         )) as mock_recovery:
             with patch.object(orch_v44_t9, "_ejecutar_incremental") as mock_incremental:
                 result_t9 = orch_v44_t9.activate(trigger=DetectionTrigger.EXPLICITO)
-                mock_recovery.assert_called_once()
+                # v7.2 F7: NO se invoca _ejecutar_recovery ni _ejecutar_incremental.
+                mock_recovery.assert_not_called()
                 mock_incremental.assert_not_called()
-                assert result_t9.cycle_used == "recovery"
-        print(f"[OK] F1 Caso 4 (otro chat distinto): RecoveryCycle (no incremental)")
+                # El resultado es un OrchestratorResult con success=False,
+                # reason="workspace_exists_chat_id_differs" y opciones (4).
+                assert result_t9.success is False
+                assert result_t9.reason == "workspace_exists_chat_id_differs"
+                assert len(result_t9.opciones) == 4
+                acciones = {o["accion"] for o in result_t9.opciones}
+                assert acciones == {
+                    "recovery_force_rebuild",
+                    "incremental_misma_fuente",
+                    "ampliar_otra_fuente",
+                    "incremental_chat_actual",
+                }
+        print(f"[OK] v7.2 F7 Caso 4 (otro chat distinto): devuelve 4 opciones al Director")
 
     # Test 10 (v4.4 F1): IncrementalCycle acepta share_id
     with tempfile.TemporaryDirectory() as tmpdir:

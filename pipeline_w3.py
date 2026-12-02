@@ -190,10 +190,16 @@ class CicloW3:
                 llm = ZaiLLM()
             except Exception as e:
                 logger.warning(
-                    "v6.20 F3 Crítico: %s no se pudo construir ZaiLLM default (%s) — aceptando",
+                    "v6.20 F3 Crítico: %s no se pudo construir ZaiLLM default (%s) — "
+                    "rechazando (la tarea pasa a pending_task).",
                     block_id, e,
                 )
-                return True, "Formato OK (Crítico omitido)"
+                # v7.2 F2 (item 7): el Crítico NO acepta automáticamente.
+                # Devuelve False con motivo claro; el W3 reintenta con
+                # feedback y, si agota MAX_ITER_W3, la tarea pasa a
+                # pending_task. Antes devolvía (True, "Formato OK (Crítico
+                # omitido)") — eso aceptaba sin validar (GH-07).
+                return False, "Crítico: ZaiLLM no disponible — la tarea pasa a pending_task"
         # v7.0 F2: PROXY_LLM_TIMEOUT reemplaza PROXY_ZAI_TIMEOUT (alias deprecated
         # en config.py que apunta al mismo valor 10). El timeout efectivo es
         # PROXY_LLM_TIMEOUT * 3 (30s) para el Crítico (preserva v6.20 F3).
@@ -204,10 +210,12 @@ class CicloW3:
                 from contexto_zai.config import PROXY_ZAI_TIMEOUT as PROXY_LLM_TIMEOUT
             except ImportError:
                 logger.warning(
-                    "v6.20 F3 Crítico: %s no se pudo importar config del proxy — aceptando",
+                    "v6.20 F3 Crítico: %s no se pudo importar config del proxy — "
+                    "rechazando (la tarea pasa a pending_task).",
                     block_id,
                 )
-                return True, "Formato OK (Crítico omitido)"
+                # v7.2 F2 (item 7): el Crítico NO acepta automáticamente.
+                return False, "Crítico: config no disponible — la tarea pasa a pending_task"
 
         bloque_truncado = bloque_content[:30000] if len(bloque_content) > 30000 else bloque_content
 
@@ -263,8 +271,16 @@ Responde SOLO con JSON:
                 logger.info("v6.20 F3 Crítico: %s FAIL (%s)", block_id, motivo[:80])
                 return False, f"Fidelidad: {motivo}"
         except Exception as e:
-            logger.warning("v6.20 F3 Crítico: %s error (%s) — aceptando", block_id, e)
-            return True, "Formato OK (Crítico omitido)"
+            logger.warning(
+                "v6.20 F3 Crítico: %s error (%s) — rechazando (la tarea pasa a pending_task).",
+                block_id, e,
+            )
+            # v7.2 F2 (item 7): el Crítico NO acepta automáticamente.
+            # Antes aceptaba el resumen sin validar (violaba GH-07). Ahora
+            # devuelve False con motivo claro; el W3 reintenta con
+            # feedback y, si agota MAX_ITER_W3, la tarea pasa a
+            # pending_task.
+            return False, f"Crítico: llamada LLM falló ({e}) — la tarea pasa a pending_task"
 
     # ============================================================
     # v7.1 F2: validadores + ejecutar_subagente_generacion
@@ -392,33 +408,45 @@ Responde SOLO con JSON:
         contexto: dict,
         tipo_validador: str,
         llm: Optional[PlatformLLM] = None,
+        cascada: Optional["CascadaAccesoLLM"] = None,
     ) -> str:
-        """v7.1 F2: entrada genérica del W3 para tareas de generación.
+        """v7.1 F2 → v7.2 F2 (item 4 — Bug 3): entrada genérica del W3 para
+        tareas de generación.
 
         Es el método público que el ``EstadoGenerator`` (F5/F6) invoca
         cuando necesita generar texto con LLM y validarlo con el Crítico.
-        Reutiliza la infraestructura existente de la cascada (resolución
-        del LLM, ``llm.call()`` vía el proxy, ``PROXY_LLM_TIMEOUT``) sin
-        tocar ``_ciclo_w3`` ni ``PROMPT_FUSIONADO_W1W2W3`` (factor 6).
+        v7.2 F2: **delega a la cascada** (``CascadaAccesoLLM.procesar_tarea_generacion``)
+        en vez de llamar a ``llm.call()`` directo. Si la cascada no completa,
+        la tarea pasa a ``pending_task`` con ``tipo="generacion_texto"``.
+
+        Reutiliza la infraestructura existente de la cascada (N1 worker Bun
+        → N2 proxy Z.ai → N3 subagentes del agente CZAI) sin tocar
+        ``_ciclo_w3`` ni ``PROMPT_FUSIONADO_W1W2W3`` ni ``procesar_tarea``
+        (factor 6).
 
         Flujo:
         1. Selecciona el validador por ``tipo_validador`` (uno de:
            ``"objetivo"``, ``"d4"``, ``"a3"``, ``"a4"``). Si no existe,
            lanza ``ValueError``.
-        2. Resuelve el LLM: si ``llm`` es ``None``, construye ``ZaiLLM()``
-           (default Zai).
-        3. Bucle interno idéntico al de ``_ciclo_w3`` (hasta
-           ``MAX_ITER_W3`` intentos):
-           a. Llama a ``llm.call(prompt)`` (vía el proxy, como hace
-              ``_llamar_cascada_llm``).
-           b. El Crítico valida la respuesta con ``_validar_<tipo>_critico``.
-           c. Si el Crítico aprueba, devuelve el texto validado.
-           d. Si el Crítico rechaza, reinterpola el feedback en el prompt
-              para el próximo intento (igual que ``_ciclo_w3`` hace con
-              el RESUMEN).
-        4. Si agota ``MAX_ITER_W3``, devuelve la última respuesta aunque no
-           haya validado (con warning en log). El llamador decide qué hacer
-           con el texto.
+        2. Resuelve la cascada: si ``cascada`` es ``None``, construye una
+           ``CascadaAccesoLLM`` con ``workspace_dir`` (de ``contexto``) y
+           ``llm`` (default ``ZaiLLM()`` si es ``None``).
+        3. Bucle interno (hasta ``MAX_ITER_W3`` intentos):
+           a. Invoca ``cascada.procesar_tarea_generacion(prompt, contexto,
+              tipo_validador)``. La cascada intenta N1 (no aplica a prompts
+              libres) → N2 (proxy Z.ai con ``llm.call(prompt)``) → N3
+              (publica ``pending_task`` con ``tipo="generacion_texto"``).
+           b. Si la cascada devuelve ``(True, texto)``, el Crítico valida
+              con ``_validar_<tipo>_critico``. Si aprueba, devuelve el
+              texto validado. Si rechaza, reinterpola el feedback en el
+              prompt para el próximo intento.
+           c. Si la cascada devuelve ``(False, "")`` (N3 publicó
+              ``pending_task``), el W3 sale del bucle y devuelve ``""`` —
+              NO se devuelve ``ultima_respuesta`` sin validar (item 7 +
+              GH-07).
+        4. Si agota ``MAX_ITER_W3`` con el Crítico rechazando, publicar
+           una ``pending_task`` final con ``tipo="generacion_texto"`` y
+           devolver ``""``.
 
         Args:
             prompt: Prompt completo ya interpolado (la plantilla
@@ -426,21 +454,26 @@ Responde SOLO con JSON:
                 llamador). El W3 NO reinterpola ``contexto`` en el prompt
                 — el llamador lo hace antes de invocar este método.
             contexto: Metadatos para logging y trazabilidad (workspace_dir,
-                tema, resumenes, etc.). No se interpola en el prompt.
+                tema, resumenes, etc.). No se interpola en el prompt. Se
+                propaga al ``context`` de la ``pending_task`` de N3.
             tipo_validador: Clave del validador a usar (``"objetivo"``,
                 ``"d4"``, ``"a3"``, ``"a4"``).
             llm: Implementación ``PlatformLLM`` opcional. Si es ``None``,
-                se construye ``ZaiLLM()`` (default Zai).
+                la cascada construye ``ZaiLLM()`` (default Zai).
+            cascada: Instancia ``CascadaAccesoLLM`` opcional inyectada
+                (v7.2 F2). Si es ``None``, se construye una con
+                ``workspace_dir`` de ``contexto`` y ``llm``.
 
         Returns:
-            Texto generado por el LLM y validado por el Crítico. Si
-            ``MAX_ITER_W3`` se agota, devuelve la última respuesta sin
-            validar (con warning en log).
+            Texto generado por el LLM (vía cascada) y validado por el
+            Crítico. Si la cascada no completa (N3 publicó
+            ``pending_task``) o el Crítico agota ``MAX_ITER_W3``,
+            devuelve ``""`` — el llamador (``EstadoGenerator``) lo
+            interpreta como "sección pendiente de enriquecer" y emite
+            el marcador ``<!-- pendiente_enriquecer_w3:{seccion} -->``.
 
         Raises:
             ValueError: si ``tipo_validador`` no es uno de los válidos.
-            Exception: si no se puede construir el LLM default y ``llm``
-                es ``None``.
         """
         from contexto_zai.config import MAX_ITER_W3 as _MAX_ITER_W3
 
@@ -458,73 +491,56 @@ Responde SOLO con JSON:
             )
         validar = validadores[tipo_validador]
 
-        # 2. Resolver el LLM. Default ZaiLLM() si no se inyecta.
-        if llm is None:
-            try:
-                from contexto_zai.platforms.zai.zai_llm import ZaiLLM
-                llm = ZaiLLM()
-            except Exception as e:
+        # 2. Resolver la cascada. v7.2 F2: delegar a la cascada en vez
+        # de llamar a llm.call() directo (Bug 3).
+        # Lazy import para evitar dependencia circular.
+        from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+        if cascada is None:
+            workspace_dir = ""
+            if isinstance(contexto, dict):
+                workspace_dir = contexto.get("workspace_dir", "") or ""
+            if not workspace_dir:
                 logger.warning(
-                    "v7.1 W3gen: no se pudo construir ZaiLLM default: %s", e,
+                    "v7.2 W3gen: contexto sin workspace_dir — no se puede "
+                    "construir CascadaAccesoLLM. Devolviendo '' (sección "
+                    "pendiente de enriquecer).",
                 )
-                raise
-
-        # Timeout (mismo patrón que _llamar_cascada_llm).
-        try:
-            from contexto_zai.config import PROXY_LLM_TIMEOUT
-        except ImportError:
-            try:
-                from contexto_zai.config import PROXY_ZAI_TIMEOUT as PROXY_LLM_TIMEOUT
-            except ImportError:
-                PROXY_LLM_TIMEOUT = 10
+                return ""
+            cascada = CascadaAccesoLLM(workspace_dir=workspace_dir, llm=llm)
 
         # 3. Bucle interno (idéntico en estructura al de _ciclo_w3).
         prompt_actual = prompt
-        ultima_respuesta = ""
         for intento in range(1, _MAX_ITER_W3 + 1):
-            try:
-                proxy_resp = llm.call(
-                    messages=[{"role": "user", "content": prompt_actual}],
-                    model=llm.get_default_model_heavy(),
-                    max_tokens=3000,
-                    temperature=0.3,
-                    timeout=PROXY_LLM_TIMEOUT * 6,
-                )
-                content_text = (
-                    proxy_resp.get("choices", [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                )
-                content_text = (content_text or "").strip()
-                # Limpiar fences markdown.
-                if content_text.startswith("```markdown"):
-                    content_text = content_text[len("```markdown"):]
-                elif content_text.startswith("```json"):
-                    content_text = content_text[len("```json"):]
-                elif content_text.startswith("```"):
-                    content_text = content_text[3:]
-                if content_text.endswith("```"):
-                    content_text = content_text[:-3]
-                content_text = content_text.strip()
-            except Exception as e:
+            # v7.2 F2 (item 4 — Bug 3): invocar la cascada en vez de
+            # llm.call() directo. La cascada hace N1 → N2 → N3.
+            ok_cascada, content_text = cascada.procesar_tarea_generacion(
+                prompt=prompt_actual,
+                contexto=contexto,
+                tipo_validador=tipo_validador,
+            )
+            if not ok_cascada or not content_text:
+                # La cascada no completó (N3 publicó pending_task con
+                # tipo="generacion_texto"). Salir del bucle — NO se
+                # devuelve ultima_respuesta sin validar (item 7 + GH-07).
                 logger.warning(
-                    "v7.1 W3gen: %s intento %d falló (llamada LLM): %s",
-                    tipo_validador, intento, e,
+                    "v7.2 W3gen: %s intento %d — cascada no completó (ok=%s, "
+                    "content_len=%d). N3 publicó pending_task. Devolviendo ''.",
+                    tipo_validador, intento, ok_cascada,
+                    len(content_text or ""),
                 )
-                continue
+                return ""
 
-            ultima_respuesta = content_text
             ok, motivo = validar(content_text)
             if ok:
                 logger.info(
-                    "v7.1 W3gen: %s OK en intento %d (%s)",
+                    "v7.2 W3gen: %s OK en intento %d (%s)",
                     tipo_validador, intento, motivo[:80],
                 )
                 return content_text
 
             # El Crítico rechazó — reinterpolar feedback en el prompt.
             logger.info(
-                "v7.1 W3gen: %s intento %d rechazado (%s) — reintentando con feedback",
+                "v7.2 W3gen: %s intento %d rechazado (%s) — reintentando con feedback",
                 tipo_validador, intento, motivo[:80],
             )
             feedback = (
@@ -545,13 +561,23 @@ Responde SOLO con JSON:
                 ).strip()
                 prompt_actual = cleaned + feedback
 
-        # 4. Agotado MAX_ITER_W3 → devolver última respuesta con warning.
+        # 4. Agotado MAX_ITER_W3 con el Crítico rechazando. Publicar
+        # pending_task final con tipo="generacion_texto" si no se había
+        # publicado ninguna en el bucle (el Crítico rechazó pero la
+        # cascada completó cada vez — distinto del caso (3c) donde la
+        # cascada no completa).
         logger.warning(
-            "v7.1 W3gen: %s agotado tras %d intentos. Devolviendo última "
-            "respuesta (sin validar). El llamador decide qué hacer.",
+            "v7.2 W3gen: %s agotado tras %d intentos (Crítico rechazando). "
+            "Publicando pending_task tipo=generacion_texto. Devolviendo ''.",
             tipo_validador, _MAX_ITER_W3,
         )
-        return ultima_respuesta
+        if not cascada.get_pending_tasks():
+            cascada.procesar_tarea_generacion(
+                prompt=prompt_actual,
+                contexto=contexto,
+                tipo_validador=tipo_validador,
+            )
+        return ""
 
     @staticmethod
     def _descubrir_bloques_incompletos(workspace_dir: Path | str) -> list:
@@ -1008,50 +1034,31 @@ Responde SOLO con JSON:
         # _ciclo_w3 llama a CascadaAccesoLLM.procesar_tarea y valida con el Crítico.
         pending_tasks: list = []
 
-        # v6.20: si el proxy no está disponible, la cascada no podrá acceder al LLM.
-        # Publicar pending tasks para todos los bloques sin intentar la cascada.
-        try:
-            proxy_disponible = _proxy_zai_disponible()
-        except Exception:
-            proxy_disponible = False
-
-        if not proxy_disponible:
-            logger.info("v6.20: proxy no disponible — publicando pending tasks sin cascada")
-            from contexto_zai.models import SubagentTask
-            for bloque in bloques_sin_resumen:
-                block_id_skip = bloque.filename.replace(".md", "")
-                bloque_path_skip = Path(workspace_dir) / bloque.filename
-                bloque_content_skip = ""
-                if bloque_path_skip.exists():
-                    bloque_content_skip = bloque_path_skip.read_text(encoding="utf-8", errors="ignore")[:50000]
-                prompt_skip = PROMPT_FUSIONADO_W1W2W3.format(bloque_content=bloque_content_skip)
-                task_skip = SubagentTask(
-                    task_id=f"enriquecer_{block_id_skip}",
-                    purpose=f"v6.20.proxy_caido.{bloque.filename}",
-                    prompt=prompt_skip,
-                    context={"filename": bloque.filename},
-                )
-                pending_tasks.append(task_skip)
-                _persistir_pending_task_en_disco(
-                    workspace_dir=workspace_dir, task=task_skip
-                )
-        else:
-            for bloque in bloques_sin_resumen:
-                completado, w3_pending = CicloW3._ciclo_w3(bloque, workspace_dir)
-                if not completado:
-                    # El W3 no pudo completar — las pending tasks vienen del W3
-                    pending_tasks.extend(w3_pending)
-                    for task_w3 in w3_pending:
-                        _persistir_pending_task_en_disco(
-                            workspace_dir=workspace_dir, task=task_w3
-                        )
-                    logger.info(
-                        "v6.20 W3: bloque %s no completado → %d pending task(s). Continuando.",
-                        getattr(bloque, "filename", str(bloque)),
-                        len(w3_pending),
+        # v7.2 F2 (item 4 — Bug 4): el atajo v6.20 que saltaba la cascada
+        # cuando ``_proxy_zai_disponible()`` era False está ELIMINADO.
+        # Siempre llamar ``CicloW3._ciclo_w3(bloque, workspace_dir)`` para
+        # cada bloque sin RESUMEN. ``_ciclo_w3`` invoca la cascada
+        # N1→N2→N3 que intenta el worker Bun, el proxy Z.ai y, si ambos
+        # caen, publica pending_task con ``purpose`` normal (no
+        # ``v6.20.proxy_caido.<bloque>``). Si N3 no completa, sus
+        # pending_tasks ya vienen con el ``purpose`` correcto.
+        # Invariante (b) de la spec v7.2: el atajo v6.20 está eliminado.
+        for bloque in bloques_sin_resumen:
+            completado, w3_pending = CicloW3._ciclo_w3(bloque, workspace_dir)
+            if not completado:
+                # El W3 no pudo completar — las pending tasks vienen del W3
+                pending_tasks.extend(w3_pending)
+                for task_w3 in w3_pending:
+                    _persistir_pending_task_en_disco(
+                        workspace_dir=workspace_dir, task=task_w3
                     )
+                logger.info(
+                    "v7.2 W3: bloque %s no completado → %d pending task(s). Continuando.",
+                    getattr(bloque, "filename", str(bloque)),
+                    len(w3_pending),
+                )
 
-        # 3. v6.20: las pending_tasks ya se acumularon en el bucle W3 arriba.
+        # 3. v7.2: las pending_tasks ya se acumularon en el bucle W3 arriba.
 
         # 4. Sincronizar _processed_blocks.json con el estado físico real.
         AuditorWorkspace.sincronizar_registro(workspace_dir)

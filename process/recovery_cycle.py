@@ -42,6 +42,7 @@ else:
 
 import json
 import logging
+import time  # v7.2 F8 (item 3): para marcas P{n} inicio/fin con duración.
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -64,6 +65,14 @@ from contexto_zai.subagents.documento_indexer_subagent import (
 from contexto_zai.subagents.launcher import SubagentLauncher
 
 logger = logging.getLogger(__name__)
+# v7.2 F8 (item 3): logger dedicado ``pipeline_pasos`` para las marcas
+# P{n} inicio/fin/duración. Hereda los handlers del root logger
+# (stdout + RotatingFileHandler ``serve.log`` configurado por el daemon).
+# ``pipeline.py`` ya emite las marcas P1-P19 desde su orquestación;
+# aquí añadimos marcas adicionales para los sub-pasos internos del
+# ``RecoveryCycle`` (extracción, clasificación, generación) que viven
+# físicamente en este módulo y que el pipeline.py envuelve como P5/P6.
+pipeline_pasos = logging.getLogger("pipeline_pasos")
 
 @dataclass
 class RecoveryCycleResult:
@@ -266,6 +275,8 @@ class RecoveryCycle:
             )
 
             # PASO 6: Clasificación por capas y empaquetado.
+            _t_p6_rfm = time.time()  # v7.2 F8 (item 3): marca P6 inicio/fin (run_from_messages)
+            pipeline_pasos.info("P6 inicio: clasificacion + empaquetado (run_from_messages)")
             exchanges = self._exchange_builder.build(messages)
             self._classifier.classify_exchanges(exchanges)
 
@@ -306,7 +317,12 @@ class RecoveryCycle:
             # PASO 6b (v3.3): Detectar y versionar scripts.
             self._detect_and_version_scripts(exchanges)
 
+            # v7.2 F8 (item 3): P6 fin — clasificación + empaquetado completados.
+            pipeline_pasos.info("P6 fin (%.3fs): OK bloques=%d (run_from_messages)", time.time() - _t_p6_rfm, len(blocks))
+
             # PASO 7: Generación de los 3 archivos + bloques.
+            _t_p7_rfm = time.time()  # v7.2 F8 (item 3): marca P7 inicio/fin (run_from_messages)
+            pipeline_pasos.info("P7 inicio: generacion archivos recuperacion (run_from_messages estructura=%s)", self._estructura)
             logger.info(
                 "v6.18 F1 run_from_messages: generando archivos de recuperación..."
             )
@@ -319,6 +335,9 @@ class RecoveryCycle:
                 origen=self._origen,
                 estructura=self._estructura,
             )
+
+            # v7.2 F8 (item 3): P7 fin — generación de archivos completada.
+            pipeline_pasos.info("P7 fin (%.3fs): OK archivos=%d (run_from_messages)", time.time() - _t_p7_rfm, len(recovery_files))
 
             # Escribir archivos en workspace y download.
             self._write_files(recovery_files, self._workspace_dir)
@@ -418,6 +437,8 @@ class RecoveryCycle:
                 )
 
             # PASO 5: Extracción de mensajes
+            _t_p5_rc = time.time()  # v7.2 F8 (item 3): marca P5 inicio/fin
+            pipeline_pasos.info("P5 inicio: extraccion mensajes (chat_id=%s)", (self._chat_id or "")[:12])
             logger.info("Paso 5: Extrayendo mensajes...")
             # v6.11 F4: usar MessageExtractor (capa general) en vez de
             # AuthClient/ChatClient directamente. Respeta separación de capas.
@@ -468,6 +489,9 @@ class RecoveryCycle:
                 sum(len(m.content) for m in messages),
             )
 
+            # v7.2 F8 (item 3): P5 fin — extracción completada.
+            pipeline_pasos.info("P5 fin (%.3fs): OK mensajes=%d", time.time() - _t_p5_rc, len(messages))
+
             # PASO 5b (v3.5): Detectar y procesar attachments
             attachments_indexados: list[DocumentoIndexResult] = []
             if self._enable_attachments:
@@ -482,6 +506,8 @@ class RecoveryCycle:
                     )
 
             # PASO 6: Clasificación por capas y empaquetado
+            _t_p6_rc = time.time()  # v7.2 F8 (item 3): marca P6 inicio/fin
+            pipeline_pasos.info("P6 inicio: clasificacion por capas + empaquetado")
             logger.info("Paso 6: Clasificando por capas (1=lexica, 2=intencion)...")
             exchanges = self._exchange_builder.build(messages)
             self._classifier.classify_exchanges(exchanges)
@@ -514,11 +540,16 @@ class RecoveryCycle:
             metadata.ultima_activacion = datetime.now(timezone.utc).isoformat()
             self._metadata_mgr.write(metadata)
 
+            # v7.2 F8 (item 3): P6 fin — clasificación + empaquetado completados.
+            pipeline_pasos.info("P6 fin (%.3fs): OK bloques=%d temas=%d", time.time() - _t_p6_rc, len(blocks), len(by_topic))
+
             # PASO 6b (v3.3): Detectar y versionar scripts
             logger.info("Paso 6b: Detectando scripts y construyendo grafos de cambios...")
             self._detect_and_version_scripts(exchanges)
 
             # PASO 7: Generación de los 3 archivos + bloques
+            _t_p7_rc = time.time()  # v7.2 F8 (item 3): marca P7 inicio/fin
+            pipeline_pasos.info("P7 inicio: generacion archivos recuperacion (estructura=%s)", self._estructura)
             logger.info("Paso 7: Generando archivos de recuperacion...")
             # v6.15 F2 (criterio 28): pasar estructura al RecoveryGenerator.
             # RecoveryCycle se invoca tanto desde pipeline.run() (chat Z.ai,
@@ -538,6 +569,9 @@ class RecoveryCycle:
                 origen=self._origen,
                 estructura=self._estructura,
             )
+
+            # v7.2 F8 (item 3): P7 fin — generación de archivos completada.
+            pipeline_pasos.info("P7 fin (%.3fs): OK archivos=%d", time.time() - _t_p7_rc, len(recovery_files))
 
             # PASO 8: (Subagente de estado actual) ya integrado en la generación
             # El estado_actual.md se genera con el contexto del tema del último exchange.

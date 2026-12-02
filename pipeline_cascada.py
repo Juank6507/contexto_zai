@@ -896,6 +896,15 @@ class CascadaAccesoLLM:
         Filtra tareas ya completas (idempotencia con
         ``_bloque_esta_completo``) al inicio y tras cada nivel.
 
+        v7.2 F9 (item 9, invariante e): ``procesar_tarea`` NO escribe
+        ``status="waiting_for_agent"`` en ``_daemon_status.json`` — esa
+        marca la hace el **caller** (en ``pipeline.py`` P10 o
+        ``pipeline_archivos.py`` iteración 2) cuando, tras invocar
+        ``procesar_tarea``, observa ``cascada._pending_tasks`` no vacío
+        (lo que indica que ``_nivel3_subagentes`` publicó tareas). N1 y
+        N2 no pueden marcar ese estado; solo la rama N3 (publicación de
+        pending_tasks) lo justifica.
+
         Args:
             tarea_o_lote: ThematicBlock individual o lista de ThematicBlock.
 
@@ -1008,6 +1017,171 @@ class CascadaAccesoLLM:
             )
         return ok
 
+    def procesar_tarea_generacion(
+        self,
+        prompt: str,
+        contexto: dict,
+        tipo_validador: str,
+    ) -> tuple[bool, str]:
+        """v7.2 F1 (item 4 — precondición): cascada para tareas de generación genérica.
+
+        Entrada genérica que ``CicloW3.ejecutar_subagente_generacion`` invoca
+        para generar texto validado por Crítico (objetivo, D4, A3, A4).
+        Reutiliza la infraestructura de N1/N2/N3 **sin tocar** ``procesar_tarea``
+        (factor 6 — el método principal para bloques permanece intacto).
+
+        Flujo (espejo del de ``procesar_tarea`` pero para prompts libres,
+        no para ``ThematicBlock``):
+
+        1. **N1 (worker Bun):** no aplica a prompts libres — el worker Bun
+           procesa ``bloque_*.md`` físicos, no prompts arbitrarios. Si en
+           el futuro el worker Bun soporta prompts libres, aquí se
+           invocaría. Por ahora, cae directo a N2 (documentado).
+        2. **N2 (proxy Z.ai):** invoca ``self._llm.call(prompt)``. Si
+           devuelve contenido, retorna ``(True, texto)``. Si falla (429,
+           timeout, excepción), cae a N3.
+        3. **N3 (subagentes del agente CZAI):** publica una ``pending_task``
+           con ``tipo="generacion_texto"`` (campo nuevo documentado en
+           ``models.py``) para que el agente CZAI la ejecute vía Task tool.
+           Retorna ``(False, "")``.
+
+        Invariante (a) de la spec v7.2: toda llamada al LLM pasa por la
+        cascada N1→N2→N3. No hay ``llm.call()`` fuera de la cascada.
+        ``CicloW3.ejecutar_subagente_generacion`` invoca este método en
+        vez de llamar a ``llm.call()`` directo (Bug 3 cerrado).
+
+        Args:
+            prompt: Prompt completo ya interpolado (la plantilla
+                ``PROMPT_*`` con los marcadores reemplazados por el
+                llamador). La cascada NO reinterpola ``contexto`` en el
+                prompt — el llamador lo hace antes de invocar este método.
+            contexto: Metadatos para logging y trazabilidad
+                (``workspace_dir``, ``tema``, ``resumenes``, etc.). Se
+                propagan al ``context`` de la ``pending_task`` de N3.
+            tipo_validador: Clave del validador que el W3 usará para
+                validar la respuesta (``"objetivo"``, ``"d4"``, ``"a3"``,
+                ``"a4"``). Se propaga al ``context`` de la ``pending_task``
+                de N3 para que el agente CZAI sepa qué validador aplicar.
+
+        Returns:
+            Tupla ``(ok, texto)``:
+
+            - ``(True, texto)`` si N2 completó (el W3 valida con el
+              Crítico después).
+            - ``(False, "")`` si N3 publicó ``pending_task``
+              (``tipo="generacion_texto"``). El W3 no devuelve
+              ``ultima_respuesta`` sin validar — devuelve ``""``.
+        """
+        # v7.2 F1: timeout (mismo patrón que _llamar_cascada_llm).
+        try:
+            from contexto_zai.config import PROXY_LLM_TIMEOUT
+        except ImportError:
+            try:
+                from contexto_zai.config import PROXY_ZAI_TIMEOUT as PROXY_LLM_TIMEOUT
+            except ImportError:
+                PROXY_LLM_TIMEOUT = 10
+
+        # N1: worker Bun no aplica a prompts libres (documentado).
+        # Caer directo a N2. No se invoca _nivel1_worker_bun porque ese
+        # método procesa ThematicBlock, no prompts arbitrarios.
+
+        # N2: proxy Z.ai (usa self._llm inyectado o construye default).
+        llm = self._llm
+        if llm is None:
+            try:
+                from contexto_zai.platforms.zai.zai_llm import ZaiLLM
+                llm = ZaiLLM()
+                self._llm = llm
+            except Exception as e:
+                logger.warning(
+                    "v7.2 F1: no se pudo construir LLM default para N2: %s", e,
+                )
+                llm = None
+
+        if llm is not None:
+            try:
+                proxy_resp = llm.call(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=llm.get_default_model_heavy(),
+                    max_tokens=3000,
+                    temperature=0.3,
+                    timeout=PROXY_LLM_TIMEOUT * 6,
+                )
+                content_text = (
+                    proxy_resp.get("choices", [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
+                content_text = (content_text or "").strip()
+                # Limpiar fences markdown (igual que _llamar_cascada_llm).
+                if content_text.startswith("```markdown"):
+                    content_text = content_text[len("```markdown"):]
+                elif content_text.startswith("```json"):
+                    content_text = content_text[len("```json"):]
+                elif content_text.startswith("```"):
+                    content_text = content_text[3:]
+                if content_text.endswith("```"):
+                    content_text = content_text[:-3]
+                content_text = content_text.strip()
+                if content_text:
+                    logger.info(
+                        "v7.2 F1: N2 completó generacion_texto (tipo=%s, %d chars).",
+                        tipo_validador, len(content_text),
+                    )
+                    return True, content_text
+                logger.warning(
+                    "v7.2 F1: N2 devolvió contenido vacío (tipo=%s) — cae a N3.",
+                    tipo_validador,
+                )
+            except Exception as e:
+                logger.warning(
+                    "v7.2 F1: N2 falló para generacion_texto (tipo=%s): %s — cae a N3.",
+                    tipo_validador, e,
+                )
+        else:
+            logger.warning(
+                "v7.2 F1: N2 no disponible (sin LLM) para generacion_texto (tipo=%s) — cae a N3.",
+                tipo_validador,
+            )
+
+        # N3: publicar pending_task para que el agente CZAI la ejecute vía
+        # Task tool. El agente CZAI ejecuta las pending_tasks automáticamente
+        # cuando lee status="waiting_for_agent" en _daemon_status.json
+        # (regla A5 worklog sesión 18 — F9 formaliza esta invariante).
+        from contexto_zai.models import SubagentTask
+        ctx = {
+            "workspace_dir": str(self._workspace_dir),
+            "tipo_validador": tipo_validador,
+            "tipo": "generacion_texto",
+        }
+        if isinstance(contexto, dict):
+            for k, v in contexto.items():
+                # No sobrescribir las claves reservadas.
+                if k not in ctx:
+                    ctx[k] = v
+        task = SubagentTask(
+            task_id=f"generacion_{tipo_validador}_{int(time.time() * 1000)}",
+            purpose=f"v7.2.nivel3.generacion_texto.{tipo_validador}",
+            prompt=prompt,
+            context=ctx,
+            tipo="generacion_texto",
+        )
+        self._pending_tasks.append(task)
+        try:
+            _persistir_pending_task_en_disco(
+                workspace_dir=self._workspace_dir, task=task
+            )
+        except Exception as e:
+            logger.warning(
+                "v7.2 F1: persistir pending_task generacion_texto falló: %s", e,
+            )
+        logger.info(
+            "v7.2 F1: N3 publicó pending_task tipo=generacion_texto "
+            "(tipo_validador=%s) para que el agente CZAI la ejecute vía Task tool.",
+            tipo_validador,
+        )
+        return False, ""
+
     def _escribir_checkpoint(self) -> None:
         """v6.16 F2 (criterios 35, 36): escribe ``_cascada_checkpoint.json``.
 
@@ -1065,6 +1239,12 @@ class CascadaAccesoLLM:
         2. Usar ``self._esperar_y_verificar_progreso()`` (5s×3=15s) para monitorear.
         3. Si hay progreso → seguir esperando.
         4. Si 3 intervalos sin progreso → return False (caída).
+
+        v7.2 F9 (item 9, invariante e): N1 (worker Bun) NO escribe el
+        estado ``waiting_for_agent`` en ``_daemon_status.json``. Solo N3
+        (``_nivel3_subagentes``) puede escribir ese estado — es la salida
+        que ordena al agente CZAI ejecutar las pending_tasks vía Task tool.
+        N1 y N2 no necesitan al agente; solo N3 sí.
 
         Args:
             tareas: Lista de ThematicBlock pendientes.
@@ -1189,6 +1369,13 @@ class CascadaAccesoLLM:
 
         Los bloques que fallan (por cualquier motivo) NO se completan aquí;
         ``procesar_tarea`` decide si reintenta Nivel 1 (429) o cae a Nivel 3.
+
+        v7.2 F9 (item 9, invariante e): N2 (proxy Z.ai) NO escribe el
+        estado ``waiting_for_agent`` en ``_daemon_status.json``. Solo N3
+        (``_nivel3_subagentes``) puede escribir ese estado. Si N2 cae (429
+        sostenido), la cascada cae a N3 que publica ``pending_tasks`` y el
+        caller (``procesar_tarea``) marca ``waiting_for_agent``. N2 en sí
+        no marca ese estado.
 
         Args:
             tareas: Lista de ThematicBlock pendientes.
@@ -1359,6 +1546,21 @@ class CascadaAccesoLLM:
         Nivel 3 no llama al proxy: si lo hiciera, sería Nivel 2. Nivel 3
         publica pending_tasks para que el agente CZAI las resuelva con
         Task tool.
+
+        v7.2 F9 (item 9, invariante e): N3 es el ÚNICO nivel de la
+        cascada autorizado a publicar ``pending_tasks`` cuyo efecto es
+        que el caller (en ``pipeline.py`` P10 o
+        ``pipeline_archivos.py`` iteración 2) marque
+        ``status="waiting_for_agent"`` en ``_daemon_status.json`` tras
+        detectar ``cascada_pending_tasks`` no vacío. N1
+        (``_nivel1_worker_bun``) y N2 (``_nivel2_proxy_zai``) NO
+        publican pending_tasks ni marcan ese estado — si caen, el
+        control retorna a ``procesar_tarea`` que decide reintentar o
+        caer a N3. La regla A5 del worklog canónico (sesión 18)
+        formaliza la autonomía del agente CZAI: lee
+        ``_daemon_status.json["status"]`` y, si es
+        ``"waiting_for_agent"``, ejecuta las pending_tasks
+        automáticamente (sin pedir permiso al Director).
 
         Args:
             tareas: Lista de ThematicBlock pendientes que Ni Nivel 1 ni

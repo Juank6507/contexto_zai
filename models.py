@@ -797,6 +797,16 @@ class SubagentTask(BaseModel):
             ``"header_bloque"``, ``"contenido_bloque"``, ``"metadata"``,
             ``"processed_blocks"``, ``"archivo_recuperacion_00"``…
             ``"_03"``, ``"objetivo_proyecto"``, ``"seccion_estado"``.
+
+            v7.2 F1 (item 4 — precondición): nueva categoría
+            ``"generacion_texto"`` para las pending_tasks que
+            ``CicloW3.ejecutar_subagente_generacion`` publica cuando la
+            cascada (``CascadaAccesoLLM.procesar_tarea_generacion``) no
+            completa. El agente CZAI las ejecuta vía Task tool con el
+            ``prompt`` embebido y aplica el ``tipo_validador``
+            (``"objetivo"``/``"d4"``/``"a3"``/``"a4"``) que viaja en
+            ``context["tipo_validador"]``.
+
             Default ``""`` para no romper compatibilidad con tareas
             existentes (v6.x no usaban este campo).
     """

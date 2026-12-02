@@ -55,6 +55,11 @@ TIPO_A_MODULO = {
     "archivo_recuperacion_03": "SubprocesoArchivos",  # regenerar 03 (F5)
     "objetivo_proyecto": "SubprocesoArchivos",    # → W3 (F5)
     "seccion_estado": "SubprocesoArchivos",       # → W3 (F6)
+    # v7.2 F5 (item 8): nuevo tipo para escapes en G0.B (re.escape mal
+    # aplicado). Enruta al subproceso de archivos para regenerar G0.B
+    # sin escapes. El grafo del bucle D7 no se modifica (factor 6) —
+    # solo se añade la entrada a la tabla.
+    "g0b_escapes": "SubprocesoArchivos",          # regenerar G0.B sin escapes
 }
 
 

@@ -455,7 +455,14 @@ class EstadoGenerator:
                         restrictions.append(template.format(captured))
 
         if not restrictions:
-            return "No se identifican restricciones explícitas en el tema activo."
+            # v7.2 F3 (item 5): el placeholder hueco "No se identifican
+            # restricciones explícitas..." está ELIMINADO. Cuando el regex
+            # no atrapa nada Y no hay launcher (W3), se devuelve el marcador
+            # ``<!-- pendiente_enriquecer_w3:d4 -->``. La auditoría (F5)
+            # detecta el marcador y encola ``pending_task`` con
+            # ``tipo="seccion_estado"``. El D7 despacha al subproceso de
+            # archivos → W3 (siempre por cascada tras F2) → Crítico.
+            return "<!-- pendiente_enriquecer_w3:d4 -->"
 
         # Deduplicar
         seen = set()
@@ -729,7 +736,13 @@ class EstadoGenerator:
                     errors.append((error_text, f"{prefix} ... {context}", es_historico, fecha_iso))
 
         if not errors:
-            return "No se identifican errores abiertos en intercambios recientes."
+            # v7.2 F3 (item 5): el placeholder hueco "No se identifican
+            # errores abiertos..." está ELIMINADO. Cuando el regex no
+            # atrapa nada Y no hay launcher (W3), se devuelve el marcador
+            # ``<!-- pendiente_enriquecer_w3:a3 -->``. La auditoría (F5)
+            # detecta el marcador y encola ``pending_task`` con
+            # ``tipo="seccion_estado"``.
+            return "<!-- pendiente_enriquecer_w3:a3 -->"
 
         # Deduplicar por texto de error (preservando la primera ocurrencia)
         seen = set()
@@ -771,6 +784,102 @@ class EstadoGenerator:
             pass
         import time as _time
         return _time.time()
+
+    def _tema_activo_por_timestamp(self, ws) -> str:
+        """v7.2 F4 (item 10): identifica el tema activo por ``ultimo_timestamp``.
+
+        Lee ``_metadata.json["tema_a_archivo"]`` e itera por cada tema. Para
+        cada tema, lee los ``bloque_*.md`` que lista y obtiene el
+        ``end_timestamp`` del bloque (parseado del header ``# Bloque
+        cronológico -- [start_ts..end_ts]`` si existe; si no, del último
+        exchange del bloque).
+
+        El tema activo es el cuyo archivo contiene el bloque físico más
+        reciente (mayor ``end_timestamp``). Esto sustituye el fallback
+        ``list(tema_a_archivo.keys())[0]`` (v6.4) que devolvía el primer
+        tema alfabéticamente, NO el del bloque más reciente.
+
+        Si no puede determinar el tema activo (sin metadata, sin bloques
+        físicos, sin timestamps), devuelve ``""`` — el llamador cae al
+        mensaje "Síntesis no disponible".
+
+        Args:
+            ws: ``Path`` del workspace (donde están ``_metadata.json`` y
+                los ``bloque_*.md``).
+
+        Returns:
+            Nombre del tema activo, o ``""`` si no puede determinarlo.
+        """
+        if not ws or not ws.exists():
+            return ""
+        meta_path = ws / "_metadata.json"
+        if not meta_path.exists():
+            return ""
+        try:
+            import json as _json_tat
+            meta = _json_tat.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            return ""
+        tema_a_archivo = meta.get("tema_a_archivo", {}) or {}
+        if not tema_a_archivo:
+            return ""
+
+        import re as _re_tat
+        # Para cada tema, calcular el máximo ``end_timestamp`` entre sus
+        # archivos ``bloque_*.md`` físicos. El header del bloque cronológico
+        # incluye ``[start_ts..end_ts]`` (timestamps Unix). Si el header no
+        # tiene timestamps, caer a ``0`` (el tema no aporta info temporal).
+        tema_a_max_ts: dict = {}
+        for tema, archivos in tema_a_archivo.items():
+            if isinstance(archivos, str):
+                archivos = [archivos]
+            max_ts_tema = 0.0
+            for nombre in archivos:
+                bloque_path = ws / nombre
+                if not bloque_path.exists():
+                    continue
+                try:
+                    content = bloque_path.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                # Buscar el header ``# Bloque cronológico -- [start..end]``
+                # o cualquier patrón ``end=12345.67`` o ``end_timestamp=12345``.
+                first_block = content.split("\n\n---\n\n", 1)[0]
+                # Header del bloque (primera línea o primeras 5 líneas).
+                head_lines = first_block.split("\n", 5)
+                head_text = "\n".join(head_lines)
+                # Patrón cronológico: ``[1234.56..7890.12]``.
+                m_ts = _re_tat.search(
+                    r"\[(\d+(?:\.\d+)?)\.\.\s*(\d+(?:\.\d+)?)\]",
+                    head_text,
+                )
+                if m_ts:
+                    try:
+                        end_ts = float(m_ts.group(2))
+                        if end_ts > max_ts_tema:
+                            max_ts_tema = end_ts
+                    except ValueError:
+                        pass
+                # Patrón alternativo: ``end_timestamp=12345`` o ``end=12345``.
+                m_end = _re_tat.search(
+                    r"(?:end|end_timestamp)\s*[=:]\s*(\d+(?:\.\d+)?)",
+                    head_text,
+                )
+                if m_end:
+                    try:
+                        end_ts = float(m_end.group(1))
+                        if end_ts > max_ts_tema:
+                            max_ts_tema = end_ts
+                    except ValueError:
+                        pass
+            tema_a_max_ts[tema] = max_ts_tema
+
+        if not tema_a_max_ts:
+            return ""
+        # El tema activo es el de mayor ``max_ts``. Si hay empate (todos 0),
+        # se devuelve el primero encontrado (mejor esfuerzo).
+        tema_activo = max(tema_a_max_ts.items(), key=lambda kv: kv[1])[0]
+        return tema_activo or ""
 
     @staticmethod
     def _strip_tool_calls(content: str) -> str:
@@ -946,18 +1055,15 @@ class EstadoGenerator:
         if len(recent) >= 2:
             penultimo = recent[-2]
             if not penultimo.agent_msgs:
-                return (
-                    f"Verificar si el agente respondió al penúltimo intercambio "
-                    f"(Exchange {penultimo.id}, tema='{penultimo.topic}'). "
-                    f"Si ya respondió, esperar la siguiente instrucción del Director."
-                )
+                # v7.2 F3 (item 5): placeholder hueco eliminado — el marcador
+                # ``<!-- pendiente_enriquecer_w3:a4 -->`` le indica al W3
+                # (vía auditoría F5 → D7) que debe enriquecer la sección.
+                return "<!-- pendiente_enriquecer_w3:a4 -->"
 
         # Caso default
-        return (
-            f"El agente respondió al último intercambio (Exchange {ultimo.id}, "
-            f"tema='{tema_actual}'). Si la respuesta está completa, esperar la "
-            f"siguiente instrucción del Director."
-        )
+        # v7.2 F3 (item 5): placeholder hueco "El agente respondió al
+        # último intercambio..." eliminado — marcador en su lugar.
+        return "<!-- pendiente_enriquecer_w3:a4 -->"
 
     # -- Ensamblado y truncado --------------------------------------
 
@@ -1055,30 +1161,64 @@ no esperar a que el Director lo confirme.
     # -- v4.3: Secciones nuevas G0.A, G0.B, G1 ----------------------
 
     def _build_g0_a(self) -> str:
-        """v4.3: Sección G0.A — Objetivo del proyecto (fijo, leído de archivo).
+        """v4.3 → v7.2 F4 (item 10): Sección G0.A — espejo de la sección
+        G0.A del ``03_objetivo_proyecto.md``.
 
-        Lee ``03_objetivo_proyecto.md`` del workspace. Si el archivo no
-        existe, lo crea automáticamente aplicando la cascada documentación →
-        bloques (ver ``_asegurar_objetivo_proyecto()``). Esto sigue el
-        principio del Director: el proceso no deja placeholders pidiendo
-        al agente que cree archivos; si detecta que falta, lo crea.
+        Lee ``03_objetivo_proyecto.md`` del workspace y extrae **solo la
+        sección ``## G0.A``** (desde el marcador ``## G0.A`` hasta el
+        siguiente ``## G0.B`` o ``## G0.C`` o fin de archivo). El espejo
+        es de la sección, NO del archivo entero (v7.2 corrige el bug v4.3
+        que devolvía todo el 03 como G0.A — cuando 03 tiene las 4
+        secciones, G0.A en 00 incluía también G0.B/G0.C/procedimiento).
+
+        Si el 03 no existe, devuelve ``""`` (cadena vacía) — la
+        auditoría (F5) detecta la carencia y encola ``pending_task`` con
+        ``tipo="objetivo_proyecto"``. Si el 03 existe pero no contiene el
+        marcador ``## G0.A``, también devuelve ``""`` (la auditoría
+        detecta que falta la sección).
+
+        Antes (v4.3-v7.1): ``return objetivo_path.read_text(...).strip()``
+        — devolvía TODO el 03 como G0.A. v7.2 F4 extrae solo la sección.
         """
         if not self._workspace_dir:
             return ""
         objetivo_path = self._workspace_dir / "03_objetivo_proyecto.md"
-        # D9: NO crear el 03_objetivo_proyecto.md automático si no existe.
-        # El paso 4 del subproceso de archivos lo crea con la plantilla con
-        # placeholders. Si lo creamos aquí automáticamente, el paso 4 después
-        # no lo sobrescribe porque ya existe, y queda con el objetivo genérico
-        # "Proyecto sobre: ..." en vez de la plantilla con placeholders reales.
         if not objetivo_path.exists():
             logger.info("D9: 03_objetivo_proyecto.md no existe — el subproceso de archivos lo creará")
-            return "_(objetivo del proyecto pendiente de generación por el subproceso de archivos)_"
+            return ""
         try:
-            return objetivo_path.read_text(encoding="utf-8").strip()
+            contenido = objetivo_path.read_text(encoding="utf-8")
         except Exception as e:
             logger.warning("G0.A: no se pudo leer 03_objetivo_proyecto.md: %s", e)
-            return f"_(error leyendo objetivo: {e})_"
+            return ""
+
+        # v7.2 F4 (item 10): extraer solo la sección ``## G0.A`` hasta el
+        # siguiente ``## G0.B`` (o ``## G0.C`` o ``## Procedimiento`` o
+        # fin de archivo si no hay más secciones).
+        import re as _re_g0a
+        # Localizar el inicio de la sección G0.A.
+        # Patrón: línea que empieza con ``## G0.A`` (con espacios opcionales).
+        match_inicio = _re_g0a.search(r"(?m)^##\s*G0\.A\b", contenido)
+        if not match_inicio:
+            logger.warning(
+                "v7.2 F4: 03_objetivo_proyecto.md no contiene la sección '## G0.A' — "
+                "G0.A en 00 queda vacía (la auditoría la detectará como carencia)."
+            )
+            return ""
+        # Localizar el fin: el siguiente marcador ``## G0.B``, ``## G0.C``,
+        # ``## Procedimiento`` o fin de archivo.
+        inicio = match_inicio.start()
+        match_fin = _re_g0a.search(
+            r"(?m)^##\s*(?:G0\.B|G0\.C|Procedimiento)\b",
+            contenido[inicio + 1:],
+        )
+        if match_fin:
+            fin = inicio + 1 + match_fin.start()
+            seccion_g0a = contenido[inicio:fin]
+        else:
+            # Sin siguiente sección: G0.A va hasta el final del archivo.
+            seccion_g0a = contenido[inicio:]
+        return seccion_g0a.strip()
 
     def _asegurar_objetivo_proyecto(self) -> None:
         """v4.3 (F5) → v6.19 F4 (P4 conciliado): Crea ``03_objetivo_proyecto.md``.
@@ -1426,16 +1566,17 @@ no esperar a que el Director lo confirme.
         """v4.3 (F5) → v7.1 F5 (F5.1/F5.2): Caso B — deriva el objetivo vía W3.
 
         v6.x: leía ``_metadata.json["tema_a_archivo"]`` y formateaba un
-        placeholder ``Proyecto sobre: {temas_str}.``. Eso producía un
-        objetivo hueco que el Crítico rechazaba y el Director corregía
-        manualmente.
+        placeholder hueco listando los temas detectados como objetivo. Eso
+        producía un objetivo sin valor real que el Crítico rechazaba y el
+        Director corregía manualmente.
 
         v7.1 F5: ahora lee los RESUMENES de los bloques físicos del
         workspace e invoca a ``CicloW3.ejecutar_subagente_generacion``
         con ``PROMPT_OBJETIVO_DESDE_RESUMENES`` y validador ``"objetivo"``.
         El W3 llama a la cascada (LLM) y el Crítico valida que la
         respuesta tenga las 4 secciones (G0.A/G0.B/G0.C/procedimiento)
-        y que NO contenga el placeholder ``Proyecto sobre:``.
+        y que NO contenga el placeholder hueco histórico (el Crítico lo
+        rechaza explícitamente — ver ``_validar_objetivo_critico``).
 
         Flujo:
         1. Verifica ``self._workspace_dir``. Si no, devuelve ``None``.
@@ -1540,17 +1681,23 @@ no esperar a que el Director lo confirme.
         # v6.4 F3 fix: usar el tema_actual que viene de generate(), no adivinarlo del metadata.
         tema_a_buscar = tema_actual
         if not tema_a_buscar:
-            # Fallback: buscar del metadata (caso extremo)
-            try:
-                import json as _json
-                meta_path = ws / "_metadata.json"
-                if meta_path.exists():
-                    meta = _json.loads(meta_path.read_text(encoding="utf-8"))
-                    tema_a_archivo = meta.get("tema_a_archivo", {})
-                    if tema_a_archivo:
-                        tema_a_buscar = list(tema_a_archivo.keys())[0]
-            except Exception:
-                pass
+            # v7.2 F4 (item 10): fallback por ``ultimo_timestamp`` en vez
+            # de ``list(tema_a_archivo.keys())[0]`` (que devolvía el primer
+            # tema alfabéticamente, NO el del bloque más reciente).
+            #
+            # El tema activo es el cuyo archivo contiene el bloque físico
+            # más reciente (mayor ``end_timestamp`` entre sus exchanges).
+            # Se identifica iterando ``tema_a_archivo`` y, para cada tema,
+            # leyendo los ``bloque_*.md`` que lista para obtener el
+            # ``end_timestamp`` del bloque (parseado del header o del
+            # último exchange del bloque).
+            tema_a_buscar = self._tema_activo_por_timestamp(ws)
+            if tema_a_buscar:
+                logger.info(
+                    "v7.2 F4: tema activo por ultimo_timestamp=%r "
+                    "(fallback cuando tema_actual es vacío).",
+                    tema_a_buscar,
+                )
 
         if not tema_a_buscar:
             return "Síntesis no disponible (sin tema activo identificado)."

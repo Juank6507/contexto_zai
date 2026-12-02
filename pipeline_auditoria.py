@@ -47,6 +47,9 @@ TIPO_ARCHIVO_RECUPERACION_02 = "archivo_recuperacion_02"
 TIPO_ARCHIVO_RECUPERACION_03 = "archivo_recuperacion_03"
 TIPO_OBJETIVO_PROYECTO = "objetivo_proyecto"
 TIPO_SECCION_ESTADO = "seccion_estado"
+# v7.2 F5 (item 8): nuevo tipo para escapes en G0.B (re.escape mal aplicado).
+# Enruta al subproceso de archivos para regenerar G0.B sin escapes.
+TIPO_G0B_ESCAPES = "g0b_escapes"
 
 
 class ProgressMonitor:
@@ -306,6 +309,23 @@ class AuditorWorkspace:
                 # Buscar paths con -- o > pegados
                 if _re.search(r"(/[^\s]+)(\s*--\s)", a2_section) or _re.search(r"(/[^\s]+)(\s*>)", a2_section):
                     deficiencias.append("00_estado: paths con caracteres especiales en A2")
+            # v7.2 F5 (item 8): sección D4 — placeholder "No se identifican
+            # restricciones explícitas" (rechazado incondicionalmente).
+            if "No se identifican restricciones explícitas" in estado:
+                deficiencias.append("00_estado: sección D4 con placeholder 'No se identifican restricciones explícitas'")
+            # v7.2 F5 (item 8): sección A3 — placeholder "No se identifican
+            # errores abiertos" (rechazado incondicionalmente).
+            if "No se identifican errores abiertos" in estado:
+                deficiencias.append("00_estado: sección A3 con placeholder 'No se identifican errores abiertos'")
+            # v7.2 F5 (item 8): sección A4 — placeholders "esperar la
+            # siguiente instrucción del Director" y "El agente respondió
+            # al último intercambio" (rechazados incondicionalmente).
+            if "esperar la siguiente instrucción del Director" in estado or "El agente respondió al último intercambio" in estado:
+                deficiencias.append("00_estado: sección A4 con placeholder 'esperar la siguiente instrucción del Director' o 'El agente respondió al último intercambio'")
+            # v7.2 F5 (item 8): marcadores pendiente_enriquecer_w3:d4|a3|a4
+            # (regex no atrapó nada y el W3 no completó — D7 regenera).
+            if _re.search(r"pendiente_enriquecer_w3:(d4|a3|a4)", estado):
+                deficiencias.append("00_estado: sección con marcador 'pendiente_enriquecer_w3' (D4/A3/A4 sin enriquecer)")
             # Traceback sin stack trace en A3
             if "## Sección A3" in estado:
                 a3_section = estado[estado.find("## Sección A3"):]
@@ -313,10 +333,12 @@ class AuditorWorkspace:
                 if "Traceback" in a3_section and "most recent call last" not in a3_section:
                     deficiencias.append("00_estado: Traceback sin stack trace en A3 (mención, no error real)")
             # Caracteres escapados en G0.B
+            # v7.2 F5 (item 8): añadido ``\\.`` al patrón (además de
+            # ``\\*``, ``\\-``, ``\\(`` que ya estaban).
             if "## G0.B" in estado:
                 g0b_section = estado[estado.find("## G0.B"):]
                 g0b_section = g0b_section[:g0b_section.find("## G1")] if "## G1" in g0b_section else g0b_section[:3000]
-                if "\\*" in g0b_section or "\\-" in g0b_section or "\\(" in g0b_section:
+                if "\\*" in g0b_section or "\\-" in g0b_section or "\\(" in g0b_section or "\\." in g0b_section:
                     deficiencias.append("00_estado: caracteres escapados en G0.B (re.escape mal aplicado)")
 
         # F3: 03_objetivo_proyecto.md
@@ -325,8 +347,16 @@ class AuditorWorkspace:
             objetivo = objetivo_path.read_text(encoding="utf-8")
             if "__" in objetivo and _re.search(r"__[A-Z_]+__", objetivo):
                 deficiencias.append("03_objetivo: placeholders __*__ sin reemplazar")
-            if "Proyecto sobre:" in objetivo and len(objetivo) < 500:
+            # v7.2 F5 (item 8): check incondicional (sin ``and len < 500``).
+            # Antes: ``if "Proyecto sobre:" in objetivo and len(objetivo) < 500:``
+            # Eso permitía placeholders largos (que v6.19 generaba con
+            # muchos temas). v7.2 rechaza el placeholder sin importar la
+            # longitud.
+            if "Proyecto sobre:" in objetivo:
                 deficiencias.append("03_objetivo: contenido automático (Proyecto sobre:) en vez de plantilla real")
+            # v7.2 F5 (item 8): check del comentario HTML legacy.
+            if "Objetivo derivado automáticamente" in objetivo:
+                deficiencias.append("03_objetivo: comentario HTML legacy 'Objetivo derivado automáticamente' (debe eliminarse)")
 
         # F4: 01_indice_recuperacion.md
         indice_path = ws / "01_indice_recuperacion.md"
@@ -675,7 +705,14 @@ class AuditorWorkspace:
         for def_str in calidad["deficiencias"]:
             deficiencias.append(def_str)
             # Mapear la deficiencia al tipo correspondiente.
-            if def_str.startswith("00_estado"):
+            # v7.2 F5 (item 8): nuevo mapeo para escapes en G0.B
+            # (``TIPO_G0B_ESCAPES`` — enruta al subproceso de archivos
+            # para regenerar G0.B sin escapes).
+            if "caracteres escapados en G0.B" in def_str:
+                _emit(TIPO_G0B_ESCAPES, "",
+                      purpose="auditar.g0b_escapes",
+                      prompt=f"Deficiencia en 00_estado_actual.md G0.B: {def_str}. Regenerar G0.B vía SubprocesoArchivos sin escapes (re.escape mal aplicado).")
+            elif def_str.startswith("00_estado"):
                 _emit(TIPO_SECCION_ESTADO, "",
                       purpose="auditar.seccion_estado",
                       prompt=f"Deficiencia en 00_estado_actual.md: {def_str}. Regenerar 00 vía SubprocesoArchivos (que invoca al W3 para D4/A3/A4).")
