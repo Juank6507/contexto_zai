@@ -95,6 +95,28 @@ class CicloW3:
     separar responsabilidades.
 
     La clase es stateless — todos sus métodos son ``@staticmethod``.
+
+    v7.3 A2.2 — Pipeline del W3 (9 pasos):
+
+        Pasos 1-8 (generación/enriquecimiento vía N3, cascada con LLM):
+        1. Recibir bloque/tarea a procesar.
+        2. Construir prompt para el actuador (subagente N3).
+        3. Invocar cascada N1→N2→N3 para acceso al LLM.
+        4. N3 (subagente actuador) genera output usando el LLM.
+        5. Recibir output del actuador.
+        6. Validar formato del output (regex, longitud, estructura).
+        7. Si formato OK → pasar al Crítico (paso 9).
+        8. Si formato falla → reintentar con feedback (volver al paso 2).
+
+        Paso 9 (Crítico — agente si comunicación fluye, si no N3 interno):
+        9. El Crítico revisa el output según el Gauntlet de la tarea.
+           - Si aprueba → W3 retorna el output.
+           - Si rechaza → el agente termina su tarea de crítico, pasa
+             rechazo a W3, W3 regenera (paso 2) y vuelve a invocar al
+             agente como crítico (paso 9). Loop hasta aprobar o agotar
+             iteraciones → tarea pasa a pending_task.
+
+    El paso 9 NO pertenece al D7 (A4: el D7 no re-lanza W3).
     """
 
     @staticmethod

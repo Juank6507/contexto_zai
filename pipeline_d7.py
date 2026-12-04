@@ -112,26 +112,17 @@ def despachar_por_tipo(pending_task, workspace_dir: Path | str) -> bool:
         return True
 
     if modulo == "CicloW3":
-        # resumen_bloque / auxiliar_bloque: re-enriquecer el bloque vía W3.
-        # El bloque_id viene en el context de la pending_task.
-        if not bloque_id:
-            logger.warning(
-                "v7.1 F6 D7: pending_task %s tipo=%s sin bloque_id — no se despacha.",
-                getattr(pending_task, "task_id", "?"), tipo,
-            )
-            return False
-        from contexto_zai.pipeline_w3 import CicloW3
-        from contexto_zai.models import ThematicBlock
-        bloque = ThematicBlock(filename=f"{bloque_id}.md")
-        try:
-            completado, _ = CicloW3._ciclo_w3(bloque, ws)
-            return bool(completado)
-        except Exception as e:
-            logger.warning(
-                "v7.1 F6 D7: CicloW3._ciclo_w3 falló para %s: %s — cayendo a default.",
-                bloque_id, e,
-            )
-            return False
+        # v7.3 A4.1: el D7 NO re-lanza W3. La cascada ya intentó N1→N2→N3
+        # durante el pipeline y no completó. Re-lanzar W3 no tiene sentido
+        # (la cascada ya demostró que no puede resolver).
+        # La pending_task se mantiene para que el agente CZAI la procese
+        # como último esfuerzo (Invocación 3 del D7).
+        logger.info(
+            "v7.3 A4 D7: pending_task %s tipo=%s — no se re-lanza W3. "
+            "Queda para el agente (último esfuerzo).",
+            getattr(pending_task, "task_id", "?"), tipo,
+        )
+        return False
 
     if modulo == "SubprocesoArchivos":
         # header_bloque / contenido_bloque / metadata / archivo_recuperacion_*
@@ -521,7 +512,107 @@ class CicloD7:
                 "v6.14 P17 D7: sincronizar_registro falló: %s", e
             )
 
+        # v7.3 A4.3: si quedan pending_tasks tras el D7, generar informe de
+        # incomplitud al Director. El D7 no marca "done" (pending>0) sin
+        # informe (A4.4).
+        if result.pending_tasks:
+            CicloD7.generar_informe_incompletitud(
+                pending_tasks=result.pending_tasks,
+                workspace_dir=workspace_dir,
+            )
+            logger.info(
+                "v7.3 A4.4 D7: DONE con pending_task=%d (>0) — informe generado.",
+                len(result.pending_tasks),
+            )
+        else:
+            logger.info("v7.3 A4.4 D7: DONE con pending_task=0 (verde).")
+
         return result
+
+    @staticmethod
+    def generar_informe_incompletitud(
+        pending_tasks: list,
+        workspace_dir: Path | str,
+    ) -> str:
+        """v7.3 A4.3: Genera el informe de incompletitud al Director.
+
+        Cuando el D7 termina con ``pending_task > 0`` (el agente no pudo
+        completar todas las tareas en su último esfuerzo), se genera este
+        informe para que el Director tenga claridad del problema que
+        existió en la generación de esas tareas.
+
+        El informe lista:
+        - Las tareas que quedaron en pending_task.
+        - El tipo de cada tarea.
+        - El motivo (si está disponible en el context de la tarea).
+
+        Args:
+            pending_tasks: Lista de SubagentTask que quedaron sin completar.
+            workspace_dir: Directorio del workspace.
+
+        Returns:
+            Ruta al archivo del informe generado.
+        """
+        import time as _time
+        ws = Path(workspace_dir)
+        ts = _time.strftime("%Y%m%d_%H%M%S", _time.gmtime())
+        informe_path = ws / f"_informe_incompletitud_{ts}.md"
+
+        lines = [
+            "# Informe de Incompletitud — D7",
+            "",
+            f"**Timestamp:** {_time.strftime('%Y-%m-%dT%H:%M:%SZ', _time.gmtime())}",
+            f"**Workspace:** `{workspace_dir}`",
+            f"**Tareas pendientes:** {len(pending_tasks)}",
+            "",
+            "## Contexto",
+            "",
+            "El pipeline del daemon agotó todas las posibilidades de la cascada",
+            "(N1→N2→N3) durante su ejecución. Las tareas listadas abajo no pudieron",
+            "ser completadas ni por la cascada ni por el agente CZAI en su último",
+            "esfuerzo (Invocación 3 del D7).",
+            "",
+            "## Tareas incompletas",
+            "",
+        ]
+
+        for i, task in enumerate(pending_tasks, 1):
+            task_id = getattr(task, "task_id", f"task_{i}")
+            tipo = getattr(task, "tipo", "(sin tipo)")
+            prompt = getattr(task, "prompt", "")
+            ctx = getattr(task, "context", {}) or {}
+            bloque_id = ctx.get("bloque_id", "(n/a)")
+            motivo = ctx.get("motivo", ctx.get("feedback", "(sin motivo registrado)"))
+
+            lines.append(f"### {i}. Tarea `{task_id}`")
+            lines.append("")
+            lines.append(f"- **Tipo:** `{tipo}`")
+            lines.append(f"- **Bloque:** `{bloque_id}`")
+            lines.append(f"- **Motivo de incompletitud:** {motivo}")
+            if prompt:
+                prompt_short = prompt[:200] + "..." if len(prompt) > 200 else prompt
+                lines.append(f"- **Prompt (extracto):** {prompt_short}")
+            lines.append("")
+
+        lines.append("## Acción del Director")
+        lines.append("")
+        lines.append("El Director debe revisar las tareas incompletas y decidir:")
+        lines.append("1. Reintentar manualmente (proporcionar el contexto faltante).")
+        lines.append("2. Aceptar el contexto incompleto y continuar.")
+        lines.append("3. Abortar y regenerar desde cero.")
+        lines.append("")
+
+        try:
+            informe_path.write_text("\n".join(lines), encoding="utf-8")
+            logger.warning(
+                "v7.3 A4.3 D7: informe de incompletitud generado: %s (%d tareas)",
+                informe_path, len(pending_tasks),
+            )
+        except Exception as e:
+            logger.error("v7.3 A4.3 D7: no se pudo generar informe de incompletitud: %s", e)
+            return ""
+
+        return str(informe_path)
 
     @staticmethod
     def _construir_pending_task_d7_corregido(

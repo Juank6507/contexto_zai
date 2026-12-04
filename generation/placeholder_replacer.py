@@ -76,15 +76,15 @@ class PlaceholderReplacer:
         try:
             from contexto_zai.platforms.zai.zai_auth import ZaiAuth
             auth = ZaiAuth()
-            email = auth.get_email() or "Director (email no disponible)"
-            if "@" in email and "guest" not in email.lower():
+            email = auth.get_email() or ""
+            if email and "@" in email and "guest" not in email.lower():
                 nombre_part = email.split("@")[0]
                 director = nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
             else:
-                director = "Director"
+                director = "el Director"
         except Exception:
-            email = "Director (email no disponible)"
-            director = "Director"
+            email = ""
+            director = "el Director"
         content = content.replace("__DIRECTOR__", director)
         content = content.replace("__EMAIL__", email)
 

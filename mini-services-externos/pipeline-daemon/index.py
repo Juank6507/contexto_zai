@@ -331,7 +331,11 @@ class PipelineDaemonServer:
                 "exchanges_processed": result.exchanges_processed,
                 "files_generated": result.files_generated,
                 "error": result.error,
+                "reason": getattr(result, "reason", ""),
                 "pending_tasks_count": len(result.pending_tasks or []),
+                # v7.3 A5: si reason="auditoria_inicial_fallo", comunicar al
+                # usuario y esperar decisión continuar/abortar.
+                "needs_user_decision": getattr(result, "reason", "") == "auditoria_inicial_fallo",
             }
         except Exception as e:
             log.exception("pipeline.run falló")

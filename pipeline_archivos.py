@@ -221,14 +221,14 @@ class SubprocesoArchivos:
                 plantilla = (
                     "# Objetivo del Proyecto — Contexto Zai\n\n"
                     "## G0.A — Quién eres\n\n"
-                    "Sos un agente Z.ai (modelo __MODELO_AGENTE__) que el Director "
-                    "**__DIRECTOR__** (``__EMAIL__``) está construyendo como parte de una "
+                    "Sos un agente Z.ai (modelo __MODELO_AGENTE__) que "
+                    "**__DIRECTOR__** está construyendo como parte de una "
                     "estrategia mayor de trabajo con proyectos informáticos. Tu nombre "
                     "interno en esta fase es **CZAI** (Contexto Zai). Trabajás en un "
                     "sandbox de Z.ai en la ruta ``/home/z/my-project/`` "
                     "(Next.js + Bun + Python venv).\n\n"
                     "## G0.B — Norte del proyecto\n\n"
-                    "(A definir por el Director en la primera sesión.)\n\n"
+                    "<!-- pendiente_enriquecer_w3:norte -->\n\n"
                     "## G0.C — Acta de nacimiento\n\n"
                     "__ACTA_NACIMIENTO__\n"
                 )
@@ -943,17 +943,17 @@ class SubprocesoArchivos:
         try:
             from contexto_zai.platforms.zai.zai_auth import ZaiAuth
             auth = ZaiAuth()
-            email = auth.get_email() or "Director (email no disponible)"
+            email = auth.get_email() or ""
             # Nombre del Director derivado del email (parte antes del @).
-            if "@" in email and "guest" not in email.lower():
+            if email and "@" in email and "guest" not in email.lower():
                 nombre_part = email.split("@")[0]
                 # Capitalizar y reemplazar puntos/guiones por espacios.
                 director = nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
             else:
-                director = "Director"
+                director = "el Director"
         except Exception:
-            email = "Director (email no disponible)"
-            director = "Director"
+            email = ""
+            director = "el Director"
         content = content.replace("__DIRECTOR__", director)
         content = content.replace("__EMAIL__", email)
 

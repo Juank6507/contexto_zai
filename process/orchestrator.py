@@ -178,6 +178,9 @@ class Orchestrator:
         # v6.13 P4: Auditoría integral al arrancar (antes de decidir recovery vs incremental).
         # Buscar contexto_recuperacion, auditar bloques + enriquecimiento + metadata.
         # No confiar solo en metadata.
+        # v7.3 A5: si la auditoría falla, NO continúa silenciosamente.
+        # Comunica al usuario y deja que el usuario decida continuar/abortar.
+        auditoria_fallo = None
         try:
             from contexto_zai.pipeline import AuditorWorkspace
             audit = AuditorWorkspace.auditar_completitud(self._workspace_dir)
@@ -186,7 +189,19 @@ class Orchestrator:
                 len(audit["completos"]), len(audit["incompletos"]), audit["metadata_valida"],
             )
         except Exception as e:
-            logger.warning("v6.13 P4: Auditoría integral falló: %s", e)
+            auditoria_fallo = str(e)
+            logger.warning("v7.3 A5 P4: Auditoría integral falló: %s — comunicando al usuario.", e)
+
+        # v7.3 A5: si la auditoría falló, devolver resultado que el daemon
+        # interpreta como "comunicar al usuario + esperar decisión".
+        if auditoria_fallo:
+            return OrchestratorResult(
+                success=False,
+                reason="auditoria_inicial_fallo",
+                error=f"La auditoría inicial (P4) falló: {auditoria_fallo}. "
+                      "El pipeline no puede garantizar que el contexto existente esté completo. "
+                      "Decida: ¿continuar sin auditoría o abortar?",
+            )
 
         # v4.4: decidir qué ciclo ejecutar con 4 casos.
         if not self._metadata_mgr.exists() or not self._has_metadata():

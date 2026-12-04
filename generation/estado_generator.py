@@ -1091,7 +1091,7 @@ class EstadoGenerator:
 
 ## G0.A — Objetivo del proyecto
 
-{g0_a or '_(sin declaración de objetivo)_'}
+{g0_a or '_Ver 03_objetivo_proyecto.md (G0.B — Norte del proyecto)._'}
 
 ## G0.B — Síntesis del contexto disponible
 
