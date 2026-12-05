@@ -1,0 +1,14 @@
+2026-12-05 03:27:48,416 [INFO] pipeline-daemon: v7.4: RotatingFileHandler configurado: /home/z/my-project/contexto_zai/mini-services/pipeline-daemon/serve.log (10MB, 3 backups)
+2026-12-05 03:27:48,418 [INFO] pipeline-daemon: PipelineDaemonServer escuchando en puerto 8088 (workspace=/home/z/my-project/contexto_recuperacion)
+[pipeline-daemon] escuchando en puerto 8088
+[pipeline-daemon] workspace_dir=/home/z/my-project/contexto_recuperacion
+2026-12-05 03:27:48,418 [INFO] pipeline-daemon: P0 auditoria_startup: inicio timestamp=1796441268.418
+2026-12-05 03:27:48,432 [INFO] contexto_zai.pipeline_auditoria: AuditorWorkspace: 22 completos, 0 incompletos
+2026-12-05 03:27:48,457 [INFO] contexto_zai.pipeline_auditoria: v7.1 F6/AUD.1 auditar_workspace_completo: 2 carencia(s) detectada(s), 2 pending_task(s) generadas con tipo.
+2026-12-05 03:27:48,458 [INFO] pipeline-daemon: P0 auditoria_startup: fin timestamp=1796441268.458 duracion_ms=40 resultado=OK completos=22 incompletos=0 carencias=2 pending_tasks=2 status=waiting_for_agent
+2026-12-05 03:27:48,458 [INFO] pipeline-daemon: P0 auditoria_startup: _daemon_status.json persistido (status=waiting_for_agent)
+[pipeline-daemon] P0 auditoria_startup: 2 carencias detectadas → status=waiting_for_agent (el agente CZAI debe actuar)
+2026-12-05 03:27:52,089 [INFO] pipeline-daemon: 127.0.0.1 - "GET /status HTTP/1.1" 200 -
+[pipeline-daemon] señal 15 recibida, deteniendo...
+2026-12-05 03:28:00,599 [INFO] pipeline-daemon: PipelineDaemonServer detenido.
+[pipeline-daemon] servidor detenido. Saliendo.

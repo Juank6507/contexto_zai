@@ -17,17 +17,26 @@
 set -e
 cd /home/z/my-project
 
+# v7.4 Bug 3: _launch.sh ahora lanza los 3 mini-servicios incluyendo pipeline-daemon.
+
 # -- jwt-bridge (puerto 8086) --
 # Se levanta solo cuando hace falta el JWT. Se cierra solo tras recibirlo.
-nohup setsid python3 /home/z/my-project/mini-services/jwt-bridge/index.py \
-  </dev/null >/home/z/my-project/mini-services/jwt-bridge/serve.log 2>&1 &
+nohup setsid python3 /home/z/my-project/contexto_zai/mini-services/jwt-bridge/index.py \
+  </dev/null >/home/z/my-project/contexto_zai/mini-services/jwt-bridge/serve.log 2>&1 &
 disown $! 2>/dev/null || true
 
 # -- task-bridge (puerto 8087) --
 # Puente entre el pipeline Python y el Task tool del agente. Debe estar activo
 # mientras el pipeline corre y necesite lanzar subagentes.
-nohup setsid python3 /home/z/my-project/mini-services/task-bridge/index.py \
-  </dev/null >/home/z/my-project/mini-services/task-bridge/serve.log 2>&1 &
+nohup setsid python3 /home/z/my-project/contexto_zai/mini-services/task-bridge/index.py \
+  </dev/null >/home/z/my-project/contexto_zai/mini-services/task-bridge/serve.log 2>&1 &
+disown $! 2>/dev/null || true
+
+# -- pipeline-daemon (puerto 8088) --
+# v7.4 Bug 1: el daemon audita el workspace al arrancar y marca
+# status="waiting_for_agent" si detecta carencias.
+PYTHONPATH=/home/z/my-project nohup setsid python3 /home/z/my-project/contexto_zai/mini-services/pipeline-daemon/index.py \
+  </dev/null >/home/z/my-project/contexto_zai/mini-services/pipeline-daemon/serve_stdout.log 2>&1 &
 disown $! 2>/dev/null || true
 
 # Pequeña espera para que arranquen
@@ -37,4 +46,4 @@ sleep 3
 echo "Lanzados. Procesos index.py:"
 pgrep -af "index.py" || echo "(ninguno)"
 echo "Puertos:"
-ss -tlnp 2>/dev/null | rg "8086|8087" || echo "(nada)"
+ss -tlnp 2>/dev/null | rg "8086|8087|8088" || echo "(nada)"

@@ -292,6 +292,18 @@ class AuditorWorkspace:
         ws = Path(workspace_dir)
         deficiencias: list[str] = []
 
+        # v7.4 Bug 1: verificar existencia de los 4 archivos de recuperación.
+        # Si falta alguno, es una carencia que el daemon debe detectar al arrancar.
+        _RECOVERY_FILES = {
+            "00_estado_actual.md": "archivo_recuperacion_00",
+            "01_indice_recuperacion.md": "archivo_recuperacion_01",
+            "02_decisiones_clave.md": "archivo_recuperacion_02",
+            "03_objetivo_proyecto.md": "archivo_recuperacion_03",
+        }
+        for fname, tipo in _RECOVERY_FILES.items():
+            if not (ws / fname).exists():
+                deficiencias.append(f"{fname}: archivo de recuperación faltante")
+
         # F2: 00_estado_actual.md
         estado_path = ws / "00_estado_actual.md"
         if estado_path.exists():
