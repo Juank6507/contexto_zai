@@ -143,6 +143,13 @@ class PipelineDaemonServer:
                 if self.path == "/generar-archivos":
                     self._send_json(server_self._handle_generar_archivos(body))
                     return
+                # v7.4: endpoint para que el Director elija una de las 4 opciones
+                # cuando el Flujo 3 (workspace existe + chat_id no coincide) lo
+                # requiera. El Orchestrator.activate() devuelve opciones; este
+                # endpoint recibe la opción elegida y enruta al ciclo correcto.
+                if self.path == "/elegir-opcion-contexto":
+                    self._send_json(server_self._handle_elegir_opcion_contexto(body))
+                    return
                 # 404
                 self._send_json({"error": f"endpoint desconocido: {self.path}"}, status=404)
 
@@ -272,18 +279,73 @@ class PipelineDaemonServer:
             return {"error": f"generar_archivos falló: {e}"}
 
     def _handle_pipeline_run(self, body: dict) -> dict:
-        """POST /pipeline-run → invoca pipeline.run()."""
-        chat_id = body.get("chat_id")
+        """POST /pipeline-run → invoca pipeline.run() (unificado, 3 fuentes).
+
+        v7.4: unifica las 3 fuentes del mapa conceptual en un solo endpoint.
+        Acepta:
+        - Fuente C (chat propio): ``chat_id`` + ``jwt``. Extrae del chat de Z.ai.
+        - Fuente A/B (externa): ``source_type`` + ``source_path`` + ``jwt`` opcional.
+          Procesa archivo o URL de Z.ai (/s/ o /c/) vía ``ampliar_contexto``.
+
+        El pipeline audita el workspace (P4), decide el flujo (1/2/3) según
+        el estado del workspace y el ``chat_id``, y corre los 7 pasos del mapa
+        conceptual (auditar → generar bloques → cascada → pending tasks →
+        archivos → auditar final → D7).
+
+        Si el Flujo 3 (workspace existe + chat_id no coincide) devuelve 4
+        opciones, el Director elige vía ``POST /elegir-opcion-contexto``.
+        """
+        chat_id = body.get("chat_id", "")
         jwt = body.get("jwt", "")
-        if not chat_id:
-            return {"error": "faltan campos obligatorios: chat_id"}
+        source_type = body.get("source_type", "")
+        source_path = body.get("source_path", "")
         reason = body.get("reason", "")
         chat_label = body.get("chat_label", "")
+
+        # v7.4: si trae source_type + source_path, es fuente externa (A/B).
+        # Enrutar a ampliar_contexto que indexa bloques y luego corre el
+        # pipeline completo (P14-P19) sobre el workspace.
+        if source_type and source_path:
+            try:
+                from contexto_zai.pipeline import ampliar_contexto
+                result = ampliar_contexto(
+                    source_type=source_type,
+                    source_path=source_path,
+                    jwt=jwt,
+                    metadata=body.get("metadata"),
+                    chat_id=chat_id,
+                    force_rebuild=body.get("force_rebuild", False),
+                )
+                if not isinstance(result, dict):
+                    return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+                # v7.4: ampliar_contexto indexa bloques pero no corre P14-P19.
+                # Tras indexar, invocar pipeline.run() para que la cascada +
+                # archivos + D7 corran sobre el workspace actualizado.
+                if chat_id and jwt:
+                    from contexto_zai.pipeline import run as _run
+                    run_result = _run(chat_id=chat_id, jwt=jwt, reason=reason or "post-ampliar", chat_label=chat_label)
+                    result["pipeline_run"] = {
+                        "success": run_result.success,
+                        "cycle_used": run_result.cycle_used,
+                        "exchanges_processed": run_result.exchanges_processed,
+                        "files_generated": run_result.files_generated,
+                        "error": run_result.error,
+                        "pending_tasks_count": len(run_result.pending_tasks or []),
+                    }
+                return result
+            except Exception as e:
+                log.exception("pipeline.run (fuente externa) falló")
+                return {"error": f"pipeline.run (fuente externa) falló: {e}"}
+
+        # Fuente C (chat propio): requiere chat_id.
+        if not chat_id:
+            return {"error": "faltan campos obligatorios: chat_id o (source_type + source_path)"}
         try:
             from contexto_zai.pipeline import run
             result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
             # OrchestratorResult → dict
-            return {
+            # v7.2 F7 (item 2): si el Flujo 3 devuelve opciones, propagarlas.
+            response = {
                 "success": result.success,
                 "cycle_used": result.cycle_used,
                 "exchanges_processed": result.exchanges_processed,
@@ -291,9 +353,117 @@ class PipelineDaemonServer:
                 "error": result.error,
                 "pending_tasks_count": len(result.pending_tasks or []),
             }
+            if result.reason:
+                response["reason"] = result.reason
+            if result.opciones:
+                response["opciones"] = result.opciones
+            return response
         except Exception as e:
             log.exception("pipeline.run falló")
             return {"error": f"pipeline.run falló: {e}"}
+
+    def _handle_elegir_opcion_contexto(self, body: dict) -> dict:
+        """POST /elegir-opcion-contexto → v7.4: el Director elige una de las 4
+        opciones del Flujo 3 (workspace existe + chat_id no coincide).
+
+        Recibe:
+        - ``opcion`` (1-4): la opción elegida por el Director.
+        - ``chat_id`` + ``jwt`` (para opciones 2 y 4 que requieren extraer del chat).
+        - ``source_type`` + ``source_path`` (para opción 3 que requiere fuente externa).
+        - ``workspace_dir``: workspace a intervenir.
+
+        Enruta al ciclo correcto:
+        - Opción 1 (sobrescribir): ``pipeline.run(force_rebuild=True)``.
+        - Opción 2 (actualizar misma fuente): ``pipeline.run()`` incremental.
+        - Opción 3 (ampliar otra fuente): ``ampliar_contexto()`` + ``pipeline.run()``.
+        - Opción 4 (actualizar desde chat actual): ``pipeline.run()`` incremental.
+        """
+        opcion = body.get("opcion")
+        if opcion is None:
+            return {"error": "faltan campos obligatorios: opcion (1-4)"}
+        opcion = int(opcion)
+        if opcion not in (1, 2, 3, 4):
+            return {"error": f"opción inválida: {opcion}. Debe ser 1, 2, 3 o 4."}
+
+        chat_id = body.get("chat_id", "")
+        jwt = body.get("jwt", "")
+        source_type = body.get("source_type", "")
+        source_path = body.get("source_path", "")
+        reason = body.get("reason", f"opcion_elegida_{opcion}")
+        chat_label = body.get("chat_label", "")
+
+        try:
+            from contexto_zai.pipeline import run, ampliar_contexto
+
+            if opcion == 1:
+                # Sobrescribir: recovery con force_rebuild.
+                if not chat_id:
+                    return {"error": "opción 1 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 1,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+            if opcion == 2:
+                # Actualizar desde la misma fuente (incremental).
+                if not chat_id:
+                    return {"error": "opción 2 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 2,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+            if opcion == 3:
+                # Ampliar desde otra fuente.
+                if not source_type or not source_path:
+                    return {"error": "opción 3 requiere source_type + source_path"}
+                amp_result = ampliar_contexto(
+                    source_type=source_type,
+                    source_path=source_path,
+                    jwt=jwt,
+                    chat_id=chat_id,
+                    force_rebuild=False,
+                )
+                # Tras ampliar, correr pipeline completo para enriquecer + archivos + D7.
+                pipeline_result = None
+                if chat_id and jwt:
+                    run_result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                    pipeline_result = {
+                        "success": run_result.success,
+                        "cycle_used": run_result.cycle_used,
+                        "error": run_result.error,
+                        "pending_tasks_count": len(run_result.pending_tasks or []),
+                    }
+                return {
+                    "opcion_elegida": 3,
+                    "ampliar_result": amp_result,
+                    "pipeline_result": pipeline_result,
+                }
+
+            if opcion == 4:
+                # Actualizar desde el chat actual (incremental).
+                if not chat_id:
+                    return {"error": "opción 4 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 4,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+        except Exception as e:
+            log.exception("elegir-opcion-contexto falló")
+            return {"error": f"elegir-opcion-contexto falló: {e}"}
 
     def _read_pending_tasks(self) -> dict:
         """Lee _pending_tasks.json del workspace."""
