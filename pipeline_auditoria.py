@@ -47,9 +47,9 @@ TIPO_ARCHIVO_RECUPERACION_02 = "archivo_recuperacion_02"
 TIPO_ARCHIVO_RECUPERACION_03 = "archivo_recuperacion_03"
 TIPO_OBJETIVO_PROYECTO = "objetivo_proyecto"
 TIPO_SECCION_ESTADO = "seccion_estado"
-# v7.2 F5 (item 8): nuevo tipo para escapes en G0.B (re.escape mal aplicado).
-# Enruta al subproceso de archivos para regenerar G0.B sin escapes.
-TIPO_G0B_ESCAPES = "g0b_escapes"
+# v7.5 F5 (D5): TIPO_G0B_ESCAPES eliminado — la auditoría ya no busca
+# contenido semántico (marcas, caracteres sospechosos, etc.). Los
+# Críticos del W3 validan el contenido en vivo.
 
 
 class ProgressMonitor:
@@ -278,137 +278,34 @@ class AuditorWorkspace:
     
     @staticmethod
     def auditar_calidad(workspace_dir: Path | str) -> dict:
-        """F1-F7: Audita la calidad del contenido de los 4 archivos de recuperación.
+        """v7.5 F5 (D5): stub de completitud — sólo existencia y estructura.
 
-        Verifica no solo que los archivos existen (eso lo hace auditar_bloques)
-        sino que el CONTENIDO cumple los criterios de calidad conciliados.
+        D5 del plan v7.5: la auditoría SÓLO verifica completitud (los
+        archivos existen y tienen estructura esperada), NO busca
+        contenido semántico ni marcas de texto. Esos chequeos eran
+        responsabilidad de los Críticos (subagente Crítico y
+        validadores del W3), no de la auditoría de workspace.
+
+        La verificación de existencia/estructura la hace
+        ``auditar_bloques`` y ``auditar_metadata``. Este método es
+        ahora un stub que devuelve ``{"deficiencias": [], "ok": True}``
+        para preservar la firma y los callers (``auditar_completitud``,
+        ``_auditar_y_completar``) sin romperlos.
 
         Returns:
             dict con:
-            - 'deficiencias': lista de strings describiendo cada deficiencia.
-            - 'calidad_ok': True si no hay deficiencias.
+            - 'deficiencias': lista vacía (siempre).
+            - 'ok': True (siempre). La auditoría de workspace no
+              detecta deficiencias de contenido; las deficiencias las
+              detectan los Críticos del W3.
         """
-        import re as _re
-        ws = Path(workspace_dir)
-        deficiencias: list[str] = []
-
-        # v7.4 Bug 1: verificar existencia de los 4 archivos de recuperación.
-        # Si falta alguno, es una carencia que el daemon debe detectar al arrancar.
-        _RECOVERY_FILES = {
-            "00_estado_actual.md": "archivo_recuperacion_00",
-            "01_indice_recuperacion.md": "archivo_recuperacion_01",
-            "02_decisiones_clave.md": "archivo_recuperacion_02",
-            "03_objetivo_proyecto.md": "archivo_recuperacion_03",
-        }
-        for fname, tipo in _RECOVERY_FILES.items():
-            if not (ws / fname).exists():
-                deficiencias.append(f"{fname}: archivo de recuperación faltante")
-
-        # F2: 00_estado_actual.md
-        estado_path = ws / "00_estado_actual.md"
-        if estado_path.exists():
-            estado = estado_path.read_text(encoding="utf-8")
-            # Placeholders embebidos
-            if "__" in estado and _re.search(r"__[A-Z_]+__", estado):
-                deficiencias.append("00_estado: placeholders __*__ sin reemplazar embebidos")
-            # G0.A duplicada
-            if estado.count("## G0.A") > 1:
-                deficiencias.append("00_estado: sección G0.A duplicada")
-            # Paths con caracteres especiales en A2
-            if "## Sección A2" in estado:
-                a2_section = estado[estado.find("## Sección A2"):]
-                a2_section = a2_section[:a2_section.find("## Sección A3")] if "## Sección A3" in a2_section else a2_section[:2000]
-                # Buscar paths con -- o > pegados
-                if _re.search(r"(/[^\s]+)(\s*--\s)", a2_section) or _re.search(r"(/[^\s]+)(\s*>)", a2_section):
-                    deficiencias.append("00_estado: paths con caracteres especiales en A2")
-            # v7.2 F5 (item 8): sección D4 — placeholder "No se identifican
-            # restricciones explícitas" (rechazado incondicionalmente).
-            if "No se identifican restricciones explícitas" in estado:
-                deficiencias.append("00_estado: sección D4 con placeholder 'No se identifican restricciones explícitas'")
-            # v7.2 F5 (item 8): sección A3 — placeholder "No se identifican
-            # errores abiertos" (rechazado incondicionalmente).
-            if "No se identifican errores abiertos" in estado:
-                deficiencias.append("00_estado: sección A3 con placeholder 'No se identifican errores abiertos'")
-            # v7.2 F5 (item 8): sección A4 — placeholders "esperar la
-            # siguiente instrucción del Director" y "El agente respondió
-            # al último intercambio" (rechazados incondicionalmente).
-            if "esperar la siguiente instrucción del Director" in estado or "El agente respondió al último intercambio" in estado:
-                deficiencias.append("00_estado: sección A4 con placeholder 'esperar la siguiente instrucción del Director' o 'El agente respondió al último intercambio'")
-            # v7.2 F5 (item 8): marcadores pendiente_enriquecer_w3:d4|a3|a4
-            # (regex no atrapó nada y el W3 no completó — D7 regenera).
-            if _re.search(r"pendiente_enriquecer_w3:(d4|a3|a4)", estado):
-                deficiencias.append("00_estado: sección con marcador 'pendiente_enriquecer_w3' (D4/A3/A4 sin enriquecer)")
-            # Traceback sin stack trace en A3
-            if "## Sección A3" in estado:
-                a3_section = estado[estado.find("## Sección A3"):]
-                a3_section = a3_section[:a3_section.find("## Sección A4")] if "## Sección A4" in a3_section else a3_section[:2000]
-                if "Traceback" in a3_section and "most recent call last" not in a3_section:
-                    deficiencias.append("00_estado: Traceback sin stack trace en A3 (mención, no error real)")
-            # Caracteres escapados en G0.B
-            # v7.2 F5 (item 8): añadido ``\\.`` al patrón (además de
-            # ``\\*``, ``\\-``, ``\\(`` que ya estaban).
-            if "## G0.B" in estado:
-                g0b_section = estado[estado.find("## G0.B"):]
-                g0b_section = g0b_section[:g0b_section.find("## G1")] if "## G1" in g0b_section else g0b_section[:3000]
-                if "\\*" in g0b_section or "\\-" in g0b_section or "\\(" in g0b_section or "\\." in g0b_section:
-                    deficiencias.append("00_estado: caracteres escapados en G0.B (re.escape mal aplicado)")
-
-        # F3: 03_objetivo_proyecto.md
-        objetivo_path = ws / "03_objetivo_proyecto.md"
-        if objetivo_path.exists():
-            objetivo = objetivo_path.read_text(encoding="utf-8")
-            if "__" in objetivo and _re.search(r"__[A-Z_]+__", objetivo):
-                deficiencias.append("03_objetivo: placeholders __*__ sin reemplazar")
-            # v7.2 F5 (item 8): check incondicional (sin ``and len < 500``).
-            # Antes: ``if "Proyecto sobre:" in objetivo and len(objetivo) < 500:``
-            # Eso permitía placeholders largos (que v6.19 generaba con
-            # muchos temas). v7.2 rechaza el placeholder sin importar la
-            # longitud.
-            if "Proyecto sobre:" in objetivo:
-                deficiencias.append("03_objetivo: contenido automático (Proyecto sobre:) en vez de plantilla real")
-            # v7.2 F5 (item 8): check del comentario HTML legacy.
-            if "Objetivo derivado automáticamente" in objetivo:
-                deficiencias.append("03_objetivo: comentario HTML legacy 'Objetivo derivado automáticamente' (debe eliminarse)")
-
-        # F4: 01_indice_recuperacion.md
-        indice_path = ws / "01_indice_recuperacion.md"
-        if indice_path.exists():
-            indice = indice_path.read_text(encoding="utf-8")
-            # Buscar si todos los valores de tokens son iguales (hardcodeados)
-            tokens_matches = _re.findall(r"~(\d+\.\d+)K", indice)
-            if len(tokens_matches) > 5:
-                unique_tokens = set(tokens_matches)
-                if len(unique_tokens) == 1:
-                    deficiencias.append(f"01_indice: todos los tokens hardcodeados a ~{tokens_matches[0]}K")
-
-        # F5: 02_decisiones_clave.md
-        decisiones_path = ws / "02_decisiones_clave.md"
-        if decisiones_path.exists():
-            decisiones = decisiones_path.read_text(encoding="utf-8")
-            # Contar decisiones
-            num_decisiones = decisiones.count("## D")
-            # Verificar duplicadas por texto
-            dec_texts = _re.findall(r"\*\*Decisión:\*\*\s*(.+?)(?:\n|$)", decisiones)
-            if dec_texts:
-                normalized = [" ".join(t.lower().split()) for t in dec_texts]
-                duplicates = len(normalized) - len(set(normalized))
-                if duplicates > 0:
-                    deficiencias.append(f"02_decisiones: {duplicates} decisión(es) duplicada(s)")
-            # Verificar cantidad excesiva (más de 1 decisión por cada 3 intercambios es sospechoso)
-            try:
-                import json as _json_f5
-                meta_path = ws / "_metadata.json"
-                if meta_path.exists():
-                    meta = _json_f5.loads(meta_path.read_text(encoding="utf-8"))
-                    total_exchanges = meta.get("total_exchanges", 0)
-                    if total_exchanges > 0 and num_decisiones > total_exchanges / 3:
-                        deficiencias.append(f"02_decisiones: {num_decisiones} decisiones para {total_exchanges} intercambios (excesivo, ratio > 1/3)")
-            except Exception:
-                pass
-
+        # v7.5 F5 (D5): stub de completitud. La existencia/estructura
+        # la auditan ``auditar_bloques`` y ``auditar_metadata`` (NO
+        # tocar). Aquí no se busca contenido — los Críticos del W3
+        # validan el contenido en vivo.
         return {
-            "deficiencias": deficiencias,
-            "calidad_ok": len(deficiencias) == 0,
+            "deficiencias": [],
+            "ok": True,
         }
 
     @staticmethod
@@ -466,7 +363,11 @@ class AuditorWorkspace:
             "incompletos": bloques["incompletos"],
             "metadata_valida": metadata_valida,
             "deficiencias_calidad": calidad["deficiencias"],
-            "calidad_ok": calidad["calidad_ok"],
+            # v7.5 F5 (D5): auditar_calidad es ahora un stub que devuelve
+            # ``{"deficiencias": [], "ok": True}``. Preservamos la key
+            # ``calidad_ok`` en el retorno de ``auditar_completitud`` para
+            # no romper callers externos, mapeándola desde ``ok``.
+            "calidad_ok": calidad.get("ok", True),
             # v7.1 F6/AUD.2: pending_tasks con campo `tipo` para enrutar.
             "pending_tasks": workspace_audit["pending_tasks"],
             "total_carencias": workspace_audit["total_carencias"],
@@ -712,19 +613,19 @@ class AuditorWorkspace:
                       purpose="auditar.processed_blocks.parse_error",
                       prompt=f"_processed_blocks.json no se pudo parsear ({e}). Sincronizar el registro.")
 
-        # 5. Los 4 archivos de recuperación: delega a auditar_calidad y mapea.
+        # 5. Los 4 archivos de recuperación: v7.5 F5 (D5) — auditar_calidad
+        # es ahora un stub que devuelve ``{"deficiencias": [], "ok": True}``.
+        # La auditoría ya no busca contenido semántico; los Críticos del W3
+        # validan en vivo. El bucle se mantiene por compatibilidad (siempre
+        # itera 0 veces — ``calidad["deficiencias"]`` es siempre ``[]``).
         calidad = AuditorWorkspace.auditar_calidad(workspace_dir)
         for def_str in calidad["deficiencias"]:
             deficiencias.append(def_str)
             # Mapear la deficiencia al tipo correspondiente.
-            # v7.2 F5 (item 8): nuevo mapeo para escapes en G0.B
-            # (``TIPO_G0B_ESCAPES`` — enruta al subproceso de archivos
-            # para regenerar G0.B sin escapes).
-            if "caracteres escapados en G0.B" in def_str:
-                _emit(TIPO_G0B_ESCAPES, "",
-                      purpose="auditar.g0b_escapes",
-                      prompt=f"Deficiencia en 00_estado_actual.md G0.B: {def_str}. Regenerar G0.B vía SubprocesoArchivos sin escapes (re.escape mal aplicado).")
-            elif def_str.startswith("00_estado"):
+            # v7.5 F5: la rama de caracteres sospechosos en G0.B está
+            # eliminada (la auditoría ya no detecta este caso — el
+            # Crítico del W3 lo rechaza in vivo). Quedan las ramas por archivo.
+            if def_str.startswith("00_estado"):
                 _emit(TIPO_SECCION_ESTADO, "",
                       purpose="auditar.seccion_estado",
                       prompt=f"Deficiencia en 00_estado_actual.md: {def_str}. Regenerar 00 vía SubprocesoArchivos (que invoca al W3 para D4/A3/A4).")

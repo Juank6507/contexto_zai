@@ -38,6 +38,9 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+# v7.5 F3 (D3 — paralelización): ThreadPoolExecutor para lanzar W3 en paralelo.
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
 # v7.0 F2: import tipado de la ABC (no se instancia directamente).
 from contexto_zai.platforms.interfaces import PlatformLLM  # noqa: F401
 
@@ -1373,6 +1376,450 @@ Responde SOLO con JSON:
             )
 
         return resultado
+
+    # ============================================================
+    # v7.5 F3 — D1 (Crítico=subagente) + D7 (W3 resuelve pending) + D9 (bundle)
+    # ------------------------------------------------------------
+    # Cuatro métodos nuevos que implementan la F3 del plan v7.5:
+    # - ``_lanzar_subagente_critico`` (D1): lanza un subagente Crítico
+    #   **independiente** del actuador. Devuelve (aprueba, feedback,
+    #   motivo_fallo). Reemplaza la validación inline que aceptaba
+    #   automáticamente cuando el LLM no estaba disponible.
+    # - ``_crear_pending_task`` (D9): persiste en ``_pending_tasks.json``
+    #   un bundle completo (task_id, tipo, motivacion, contexto,
+    #   motivo_fallo, datos_entrada, intentos).
+    # - ``_resolver_pending_task`` (D7): re-intenta la tarea vía cascada.
+    # - ``_lanzar_w3_paralelo`` (D3): ejecuta varias tareas W3 en paralelo
+    #   con ThreadPoolExecutor.
+    #
+    # Estos métodos NO tocan ``_ciclo_w3``, ``PROMPT_FUSIONADO_W1W2W3``,
+    # ``procesar_tarea`` ni los grafos de cascada (factor 6).
+    # ============================================================
+
+    @staticmethod
+    def _lanzar_subagente_critico(
+        prompt_actuador: str,
+        respuesta_actuador: str,
+        *,
+        contexto_extra: str = "",
+        llm: Optional[PlatformLLM] = None,
+    ) -> tuple[bool, str, str]:
+        """v7.5 F3 (D1): lanza un subagente Crítico **independiente**.
+
+        D1 del plan v7.5: el Crítico es un subagente separado del
+        actuador (no inline en el mismo LLM). Recibe el ``prompt`` que
+        se le dio al actuador y la ``respuesta`` que devolvió, y decide
+        si la respuesta cumple el Gauntlet de la tarea.
+
+        Si el Crítico no puede arrancar (LLM no disponible, subagente
+        cae), devuelve ``(False, "", "Crítico no disponible")`` — NUNCA
+        acepta automáticamente (v7.2 F2 ítem 7 / GH-07). El llamador
+        (``_ciclo_w3`` o ``ejecutar_subagente_generacion``) trata el
+        rechazo como feedback y, si agota ``MAX_ITER_W3``, crea una
+        ``pending_task`` vía ``_crear_pending_task``.
+
+        Args:
+            prompt_actuador: Prompt completo que se le dio al actuador.
+            respuesta_actuador: Respuesta que devolvió el actuador.
+            contexto_extra: Contexto adicional para el Crítico (ej:
+                contenido del bloque, sección esperada, criterios
+                específicos). Se concatena al prompt del Crítico.
+            llm: Implementación ``PlatformLLM`` opcional. Si es
+                ``None``, se construye ``ZaiLLM()`` (default Zai).
+
+        Returns:
+            Tupla ``(aprueba, feedback, motivo_fallo)``:
+            - ``aprueba``: True si el Crítico aprueba la respuesta.
+            - ``feedback``: Texto con el feedback del Crítico para
+              reintentar (vacío si ``aprueba=True``).
+            - ``motivo_fallo``: Descripción corta del motivo de rechazo
+              (vacío si ``aprueba=True``).
+        """
+        # v7.5 F3 (D1): el Crítico es un subagente independiente. Se
+        # implementa como un prompt Crítico separado vía LLM (no es el
+        # mismo subagente que actuó).
+        try:
+            if llm is None:
+                from contexto_zai.platforms.zai.zai_llm import ZaiLLM
+                llm = ZaiLLM()
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3 Crítico: no se pudo construir LLM (%s) — "
+                "rechazando (NO se acepta automáticamente, GH-07).", e,
+            )
+            return (
+                False,
+                "",
+                f"Crítico: LLM no disponible ({e}) — la tarea pasa a pending_task",
+            )
+
+        # Resolver timeout del proxy (mismo patrón que _validar_resumen_critico_subagente).
+        try:
+            from contexto_zai.config import PROXY_LLM_TIMEOUT as _PROXY_T
+        except ImportError:
+            try:
+                from contexto_zai.config import PROXY_ZAI_TIMEOUT as _PROXY_T
+            except ImportError:
+                logger.warning(
+                    "v7.5 F3 Crítico: no se pudo importar config del proxy — "
+                    "rechazando (NO se acepta automáticamente)."
+                )
+                return (
+                    False,
+                    "",
+                    "Crítico: config no disponible — la tarea pasa a pending_task",
+                )
+
+        prompt_critico = f"""Eres un Crítico independiente. Tu única tarea es decidir si la respuesta del actuador cumple el Gauntlet de la tarea.
+
+## Prompt que se le dio al actuador
+
+{prompt_actuador}
+
+## Contexto adicional
+
+{contexto_extra or "(sin contexto adicional)"}
+
+## Respuesta del actuador
+
+{respuesta_actuador}
+
+## Criterios (en orden de importancia)
+
+1. **Fidelidad**: ¿la respuesta cumple lo que pedía el prompt?
+2. **No omite información crítica**: ¿hay puntos clave que faltan?
+3. **No inventa información**: ¿la respuesta dice algo no derivable del prompt o contexto?
+4. **Formato**: ¿respeta el formato exigido por el prompt?
+
+## Respuesta
+
+Responde SOLO con JSON:
+{{"aprueba": true/false, "feedback": "explicación corta con qué corregir si rechaza", "motivo_fallo": "motivo corto (vacío si aprueba)"}}
+
+NO aceptes automáticamente. Si tienes dudas, rechaza con feedback claro.
+"""
+        try:
+            proxy_resp = llm.call(
+                messages=[{"role": "user", "content": prompt_critico}],
+                model=llm.get_default_model_light(),
+                max_tokens=500,
+                temperature=0.1,
+                timeout=_PROXY_T * 3,
+            )
+            content_text = (
+                proxy_resp.get("choices", [{}])[0]
+                .get("message", {})
+                .get("content", "")
+                .strip()
+            )
+            if content_text.startswith("```json"):
+                content_text = content_text[7:]
+            if content_text.startswith("```"):
+                content_text = content_text[3:]
+            if content_text.endswith("```"):
+                content_text = content_text[:-3]
+            import json as _json_crit
+            result = _json_crit.loads(content_text.strip())
+            aprueba = bool(result.get("aprueba", False))
+            feedback = str(result.get("feedback", "") or "")
+            motivo_fallo = str(result.get("motivo_fallo", "") or "")
+            if aprueba:
+                logger.info("v7.5 F3 Crítico: aprueba (feedback=%d chars)", len(feedback))
+                return True, "", ""
+            logger.info(
+                "v7.5 F3 Crítico: rechaza (motivo=%s, feedback=%d chars)",
+                motivo_fallo[:80], len(feedback),
+            )
+            return False, feedback, motivo_fallo
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3 Crítico: error LLM (%s) — rechazando (NO se acepta "
+                "automáticamente, la tarea pasa a pending_task).", e,
+            )
+            return (
+                False,
+                "",
+                f"Crítico: llamada LLM falló ({e}) — la tarea pasa a pending_task",
+            )
+
+    @staticmethod
+    def _crear_pending_task(bundle: dict) -> None:
+        """v7.5 F3 (D9): persiste una pending_task con bundle completo.
+
+        D9 del plan v7.5: el bundle de la pending_task incluye TODOS los
+        campos necesarios para que el agente CZAI (o el bucle D7) pueda
+        reintentar la tarea sin perder contexto:
+
+        - ``task_id``: identificador único.
+        - ``tipo``: tipo de tarea (``"enriquecer_bloque"``,
+          ``"generacion_texto"``, etc.).
+        - ``motivacion``: por qué se creó la pending_task (qué falló,
+          qué se intentó).
+        - ``contexto``: metadatos adicionales (filename, sección,
+          tema_actual, etc.).
+        - ``motivo_fallo``: motivo concreto del último fallo (feedback
+          del Crítico, error del LLM, etc.).
+        - ``datos_entrada``: prompt/inputs originales que se le dieron
+          al actuador.
+        - ``intentos``: número de intentos ya realizados (para que el
+          D7 sepa cuántas veces se reintentó).
+
+        Args:
+            bundle: Dict con los campos D9. Debe incluir al menos
+                ``task_id`` y ``datos_entrada``. Los demás se defaultean
+                si faltan. El campo opcional ``workspace_dir`` (o
+                ``contexto.workspace_dir``) indica dónde persistir; si
+                no aparece, se usa ``WORKSPACE_OUTPUT_DIR`` de config.
+        """
+        from contexto_zai.config import WORKSPACE_OUTPUT_DIR
+
+        # Resolver workspace_dir: explícito en bundle, en contexto, o default.
+        workspace_dir = (
+            bundle.get("workspace_dir")
+            or (bundle.get("contexto") or {}).get("workspace_dir")
+            or WORKSPACE_OUTPUT_DIR
+        )
+        ws = Path(workspace_dir)
+        ws.mkdir(parents=True, exist_ok=True)
+        path = ws / "_pending_tasks.json"
+
+        # Construir el registro D9 con defaults.
+        task_id = bundle.get("task_id") or f"pending_{int(__import__('time').time())}"
+        registro = {
+            "task_id": task_id,
+            "tipo": bundle.get("tipo", "enriquecer_bloque"),
+            "motivacion": bundle.get("motivacion", ""),
+            "contexto": bundle.get("contexto", {}) or {},
+            "motivo_fallo": bundle.get("motivo_fallo", ""),
+            "datos_entrada": bundle.get("datos_entrada", {}),
+            "intentos": int(bundle.get("intentos", 0)),
+            # v7.5 F3 (D9): mantener compat con SubagentTask (purpose/prompt/context).
+            "purpose": bundle.get("purpose", "") or bundle.get("motivacion", ""),
+            "prompt": (
+                bundle.get("prompt", "")
+                or (bundle.get("datos_entrada", {}) or {}).get("prompt", "")
+            ),
+            "context": bundle.get("contexto", {}) or {},
+        }
+
+        # Idempotencia: si task_id ya existe, NO duplicar.
+        import json as _json_pt
+        data: dict = {"tasks": []}
+        if path.exists():
+            try:
+                data = _json_pt.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+                    data = {"tasks": []}
+            except Exception as e:
+                logger.warning(
+                    "v7.5 F3: _pending_tasks.json corrupto, se reinicia: %s", e
+                )
+                data = {"tasks": []}
+        existing_ids = {
+            t.get("task_id", "")
+            for t in data["tasks"]
+            if isinstance(t, dict)
+        }
+        if task_id in existing_ids:
+            logger.info(
+                "v7.5 F3: pending_task %s ya persistida — idempotencia.", task_id,
+            )
+            return
+        data["tasks"].append(registro)
+        data["total"] = len(data["tasks"])
+        try:
+            path.write_text(
+                _json_pt.dumps(data, indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8",
+            )
+            logger.info(
+                "v7.5 F3: pending_task %s persistida (tipo=%s, intentos=%d, "
+                "motivo_fallo=%s).",
+                task_id, registro["tipo"], registro["intentos"],
+                (registro["motivo_fallo"] or "(vacío)")[:80],
+            )
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3: no se pudo escribir _pending_tasks.json: %s", e
+            )
+
+    @staticmethod
+    def _resolver_pending_task(pending_task: dict) -> bool:
+        """v7.5 F3 (D7): re-intenta una pending_task vía cascada.
+
+        D7 del plan v7.5: el W3 resuelve las pending_tasks (no las
+        deja al agente si la cascada puede resolverlas). Este método
+        toma una pending_task (con bundle D9), reconstruye la tarea
+        original y la reintenta vía ``CascadaAccesoLLM.procesar_tarea``
+        (para enriquecimiento de bloques) o
+        ``CascadaAccesoLLM.procesar_tarea_generacion`` (para
+        generación de texto).
+
+        Si la cascada completa la tarea (Crítico aprueba), devuelve
+        ``True``. Si la cascada sigue sin completar, devuelve ``False``
+        y el llamador decide si re-encolar la pending_task o abortar.
+
+        Args:
+            pending_task: Dict con bundle D9 (task_id, tipo,
+                datos_entrada, contexto, etc.).
+
+        Returns:
+            True si la tarea se resolvió (cascada completó + Crítico
+            aprueba). False si sigue pendiente.
+        """
+        # Lazy import para evitar dependencia circular.
+        from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+        from contexto_zai.models import ThematicBlock
+
+        # Resolver workspace_dir desde el bundle.
+        workspace_dir = (
+            pending_task.get("workspace_dir")
+            or (pending_task.get("contexto") or {}).get("workspace_dir")
+            or (pending_task.get("context") or {}).get("workspace_dir")
+        )
+        if not workspace_dir:
+            from contexto_zai.config import WORKSPACE_OUTPUT_DIR
+            workspace_dir = WORKSPACE_OUTPUT_DIR
+
+        tipo = pending_task.get("tipo", "enriquecer_bloque")
+        datos_entrada = pending_task.get("datos_entrada", {}) or {}
+        task_id = pending_task.get("task_id", "")
+
+        try:
+            cascada = CascadaAccesoLLM(workspace_dir=workspace_dir)
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3 D7: %s no se pudo construir cascada (%s) — sigue pendiente.",
+                task_id, e,
+            )
+            return False
+
+        if tipo == "generacion_texto":
+            prompt = datos_entrada.get("prompt", "") or pending_task.get("prompt", "")
+            contexto = pending_task.get("contexto", {}) or pending_task.get("context", {}) or {}
+            tipo_validador = (
+                datos_entrada.get("tipo_validador")
+                or (pending_task.get("contexto") or {}).get("tipo_validador")
+                or "objetivo"
+            )
+            try:
+                ok_cascada, content_text = cascada.procesar_tarea_generacion(
+                    prompt=prompt,
+                    contexto=contexto,
+                    tipo_validador=tipo_validador,
+                )
+            except Exception as e:
+                logger.warning(
+                    "v7.5 F3 D7: %s cascada.procesar_tarea_generacion falló (%s).",
+                    task_id, e,
+                )
+                return False
+            if ok_cascada and content_text:
+                logger.info(
+                    "v7.5 F3 D7: %s resuelta vía cascada generacion (%d chars).",
+                    task_id, len(content_text),
+                )
+                return True
+            logger.info(
+                "v7.5 F3 D7: %s sigue pendiente (cascada generacion no completó).",
+                task_id,
+            )
+            return False
+
+        # Tipo default: enriquecer_bloque. Reconstruir el ThematicBlock.
+        filename = datos_entrada.get("filename") or (pending_task.get("contexto") or {}).get("filename")
+        if not filename:
+            logger.warning(
+                "v7.5 F3 D7: %s sin filename en datos_entrada — no se puede "
+                "reconstruir el bloque. Sigue pendiente.", task_id,
+            )
+            return False
+        try:
+            bloque = ThematicBlock(filename=filename)
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3 D7: %s no se pudo reconstruir ThematicBlock (%s).",
+                task_id, e,
+            )
+            return False
+        try:
+            completado = cascada.procesar_tarea(bloque)
+        except Exception as e:
+            logger.warning(
+                "v7.5 F3 D7: %s cascada.procesar_tarea falló (%s).",
+                task_id, e,
+            )
+            return False
+        if completado:
+            logger.info(
+                "v7.5 F3 D7: %s resuelta vía cascada enriquecer_bloque.", task_id,
+            )
+            return True
+        logger.info(
+            "v7.5 F3 D7: %s sigue pendiente (cascada no completó).", task_id,
+        )
+        return False
+
+    @staticmethod
+    def _lanzar_w3_paralelo(tareas: list) -> list:
+        """v7.5 F3 (D3): ejecuta varias tareas W3 en paralelo.
+
+        D3 del plan v7.5: paralelización del W3 para acelerar el
+        enriquecimiento de múltiples bloques / pending_tasks.
+
+        Cada tarea es un callable (``() -> tuple[bool, any]``) que
+        ejecuta el W3 sobre un bloque o pending_task individual. El
+        método reparte las tareas entre ``max_workers`` hilos (default
+        3, configurable vía ``config.W3_PARALLEL_WORKERS`` si existe).
+
+        Args:
+            tareas: Lista de callables. Cada callable devuelve
+                ``(completado, payload)``. El payload puede ser una
+                lista de pending_tasks (caso W3 bloque) o un string
+                (caso W3 generación).
+
+        Returns:
+            Lista de resultados en el MISMO orden que ``tareas``. Cada
+            elemento es el valor devuelto por el callable
+            correspondiente. Si una tarea lanza excepción, su entrada
+            es ``(False, [])`` para preservar el orden.
+        """
+        if not tareas:
+            return []
+
+        # Resolver max_workers (sin hardcoding: de config si existe).
+        try:
+            from contexto_zai.config import W3_PARALLEL_WORKERS as _MW
+        except ImportError:
+            _MW = 3
+        max_workers = max(1, min(_MW, len(tareas)))
+
+        resultados: list = [None] * len(tareas)  # type: ignore
+
+        def _ejecutar_una(idx: int, fn):
+            try:
+                return idx, fn()
+            except Exception as e:
+                logger.warning(
+                    "v7.5 F3 W3 paralelo: tarea %d falló (%s) — devolviendo (False, []).",
+                    idx, e,
+                )
+                return idx, (False, [])
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {
+                executor.submit(_ejecutar_una, i, fn): i
+                for i, fn in enumerate(tareas)
+            }
+            for future in as_completed(futures):
+                idx, result = future.result()
+                resultados[idx] = result
+
+        logger.info(
+            "v7.5 F3 W3 paralelo: %d tarea(s) ejecutadas (max_workers=%d).",
+            len(tareas), max_workers,
+        )
+        return resultados
 
 
 # ============================================================

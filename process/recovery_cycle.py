@@ -429,7 +429,21 @@ class RecoveryCycle:
         """
         try:
             # PASO 4b (v3.6): Verificar/obtener JWT automáticamente
+            # v7.5 F6 (D10): marca P4 inicio/fin con timestamp + duración + I/O data.
+            _t_p4_rc = time.time()
+            pipeline_pasos.info(
+                "P4 inicio: verificar/obtener JWT (chat_id=%s)",
+                (self._chat_id or "")[:12],
+            )
             jwt = self._ensure_jwt()
+            pipeline_pasos.info(
+                "P4 fin (%.3fs): OK jwt_present=%s datos_entrada=chat_id=%s "
+                "datos_salida=jwt_len=%d",
+                time.time() - _t_p4_rc,
+                bool(jwt),
+                (self._chat_id or "")[:12],
+                len(jwt) if jwt else 0,
+            )
             if not jwt:
                 return RecoveryCycleResult(
                     success=False,
@@ -577,9 +591,30 @@ class RecoveryCycle:
             # El estado_actual.md se genera con el contexto del tema del último exchange.
             # El subagente de estado se lanzaría en runtime para extraer contexto más rico,
             # pero la generación base del archivo se hace aquí.
+            # v7.5 F6 (D10): marca P8 inicio/fin con timestamp + duración + I/O data.
+            _t_p8_rc = time.time()
+            pipeline_pasos.info(
+                "P8 inicio: subagente estado actual (integrado en P7) "
+                "datos_entrada=exchanges=%d",
+                len(exchanges),
+            )
+            # No-op: el subagente de estado se ejecuta bajo demanda del agente
+            # en runtime. La generación base ya ocurrió en P7.
+            pipeline_pasos.info(
+                "P8 fin (%.3fs): OK estado_base_ya_generado datos_salida=no_op=true",
+                time.time() - _t_p8_rc,
+            )
 
             # PASO 9: (Barrido por temas) se lanza bajo demanda del agente,
             # no en este ciclo automático.
+            # v7.5 F6 (D10): marca P9 inicio/fin con timestamp + duración.
+            _t_p9_rc = time.time()
+            pipeline_pasos.info("P9 inicio: barrido por temas (bajo demanda del agente)")
+            # No-op en este ciclo automático.
+            pipeline_pasos.info(
+                "P9 fin (%.3fs): OK barrido_bajo_demanda datos_salida=no_op=true",
+                time.time() - _t_p9_rc,
+            )
 
             # Escribir archivos en workspace y en download
             self._write_files(recovery_files, self._workspace_dir)
@@ -588,18 +623,39 @@ class RecoveryCycle:
             # v6.0 Fix 9: si EstadoGenerator creó 03_objetivo_proyecto.md en workspace
             # (F5 v4.3: creación automática), copiarlo también al download para que
             # el Director tenga acceso al espejo completo del workspace.
+            # v7.5 F6 (D10): marca P10 inicio/fin con timestamp + duración + I/O data.
+            _t_p10_rc = time.time()
+            pipeline_pasos.info(
+                "P10 inicio: copiar 03_objetivo_proyecto.md a download "
+                "datos_entrada=recovery_files=%d",
+                len(recovery_files),
+            )
             objetivo_ws = self._workspace_dir / "03_objetivo_proyecto.md"
             objetivo_dl = self._download_dir / "03_objetivo_proyecto.md"
+            _p10_copiado = False
             if objetivo_ws.exists() and not objetivo_dl.exists():
                 try:
                     objetivo_dl.write_text(
                         objetivo_ws.read_text(encoding="utf-8"),
                         encoding="utf-8",
                     )
+                    _p10_copiado = True
                 except Exception as e:
                     logger.warning("v6.0 Fix 9: no se pudo copiar 03_objetivo_proyecto.md a download: %s", e)
+            pipeline_pasos.info(
+                "P10 fin (%.3fs): OK copiado=%s datos_salida=objetivo_dl_existe=%s",
+                time.time() - _t_p10_rc,
+                _p10_copiado,
+                objetivo_dl.exists(),
+            )
 
             # v6.0: generar _pending_blocks.json (1 entrada por bloque para la cascada)
+            # v7.5 F6 (D10): marca P11 inicio/fin con timestamp + duración + I/O data.
+            _t_p11_rc = time.time()
+            pipeline_pasos.info(
+                "P11 inicio: generar _pending_blocks.json datos_entrada=blocks=%d",
+                len(blocks),
+            )
             try:
                 pending_blocks_data = {"blocks": []}
                 for block in blocks:
@@ -617,9 +673,22 @@ class RecoveryCycle:
                 logger.info("v6.0: _pending_blocks.json generado con %d bloques", len(blocks))
             except Exception as e:
                 logger.warning("v6.0: no se pudo generar _pending_blocks.json: %s", e)
+            pipeline_pasos.info(
+                "P11 fin (%.3fs): OK pending_blocks=%d datos_salida=pending_blocks_path=%s",
+                time.time() - _t_p11_rc,
+                len(blocks),
+                str(self._workspace_dir / "_pending_blocks.json"),
+            )
 
             # F2/F4 v4.2: recolectar pending_tasks del Orquestador (si hay).
             # Los generadores publicaron tareas vía el ProcesadorIntercambios → Orquestador.
+            # v7.5 F6 (D10): marca P12 inicio/fin con timestamp + duración + I/O data.
+            _t_p12_rc = time.time()
+            pipeline_pasos.info(
+                "P12 inicio: recolectar pending_tasks del Orquestador "
+                "datos_entrada=launcher=%s",
+                type(self._launcher).__name__,
+            )
             pending_tasks: list = []
             try:
                 from contexto_zai.coordinador.orquestador import Orquestador
@@ -632,12 +701,29 @@ class RecoveryCycle:
                         pending_tasks = orquestador.leer_tareas_pendientes()
             except Exception as e:
                 logger.warning("F4: no se pudieron recolectar pending_tasks: %s", e)
+            pipeline_pasos.info(
+                "P12 fin (%.3fs): OK pending_tasks=%d datos_salida=pending_tasks=%d",
+                time.time() - _t_p12_rc,
+                len(pending_tasks),
+                len(pending_tasks),
+            )
 
             logger.info(
                 "Ciclo completado: %d archivos, %d bloques, %d intercambios",
                 len(recovery_files),
                 len(blocks),
                 len(exchanges),
+            )
+
+            # v7.5 F6 (D10): marca P13 inicio/fin con timestamp + duración + I/O data.
+            _t_p13_rc = time.time()
+            pipeline_pasos.info(
+                "P13 inicio: ciclo completado datos_entrada=files=%d blocks=%d exchanges=%d",
+                len(recovery_files), len(blocks), len(exchanges),
+            )
+            pipeline_pasos.info(
+                "P13 fin (%.3fs): OK success=true datos_salida=RecoveryCycleResult",
+                time.time() - _t_p13_rc,
             )
 
             return RecoveryCycleResult(

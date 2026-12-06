@@ -36,6 +36,7 @@ else:
         _sys.path.insert(0, _parent)
 
 import logging
+import time  # v7.5 F6 (D10): para marcas P{n} inicio/fin con duración.
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -49,6 +50,10 @@ from contexto_zai.processing.exchange_builder import ExchangeBuilder
 from contexto_zai.processing.message_extractor import MessageExtractor
 
 logger = logging.getLogger(__name__)
+# v7.5 F6 (D10): logger dedicado ``pipeline_pasos`` para las marcas
+# P{n} inicio/fin/duración con I/O data. Hereda los handlers del root
+# logger (mismo patrón que ``process/recovery_cycle.py``).
+pipeline_pasos = logging.getLogger("pipeline_pasos")
 
 @dataclass
 class IncrementalCycleResult:
@@ -121,8 +126,20 @@ class IncrementalCycle:
         """
         try:
             # 1. Leer metadata actual
+            # v7.5 F6 (D10): marca P10 inicio/fin con timestamp + duración + I/O data.
+            _t_p10_inc = time.time()
+            pipeline_pasos.info(
+                "P10 inicio: leer metadata actual (chat_id=%s)",
+                (self._chat_id or "")[:12],
+            )
             metadata = self._metadata_mgr.read()
             previous_ts = metadata.ultimo_timestamp
+            pipeline_pasos.info(
+                "P10 fin (%.3fs): OK metadata_leida=%s datos_salida=previous_ts=%s",
+                time.time() - _t_p10_inc,
+                bool(metadata),
+                previous_ts,
+            )
 
             if not metadata.share_id and not self._share_id_externo:
                 return IncrementalCycleResult(
@@ -134,6 +151,14 @@ class IncrementalCycle:
             # v6.11 F3/F4: usa MessageExtractor que filtra ANTES de descargar
             # el contenido. Esto resuelve el timeout en chats grandes.
             # Si hay share_id externo, se pasa al extractor para que no cree uno nuevo.
+            # v7.5 F6 (D10): marca P11 inicio/fin con timestamp + duración + I/O data.
+            _t_p11_inc = time.time()
+            pipeline_pasos.info(
+                "P11 inicio: extraer mensajes nuevos (since_timestamp=%s) "
+                "datos_entrada=chat_id=%s",
+                previous_ts,
+                (self._chat_id or "")[:12],
+            )
             if self._share_id_externo:
                 extractor = MessageExtractor(jwt=self._jwt, chat_id=self._chat_id)
                 extractor._share_id = self._share_id_externo  # usar share externo
@@ -152,6 +177,14 @@ class IncrementalCycle:
                 all_messages = extractor.get_all_messages()
             else:
                 all_messages = []
+            pipeline_pasos.info(
+                "P11 fin (%.3fs): OK new_messages=%d all_messages=%d "
+                "datos_salida=new_ts_posible=%s",
+                time.time() - _t_p11_inc,
+                len(new_messages),
+                len(all_messages),
+                (max(m.timestamp for m in all_messages) if all_messages else previous_ts),
+            )
 
             logger.info(
                 "Incremental: %d/%d mensajes son nuevos (ts > %d)",
@@ -170,6 +203,13 @@ class IncrementalCycle:
                 )
 
             # 3. Construir intercambios nuevos
+            # v7.5 F6 (D10): marca P12 inicio/fin con timestamp + duración + I/O data.
+            _t_p12_inc = time.time()
+            pipeline_pasos.info(
+                "P12 inicio: construir intercambios nuevos + reempaquetado selectivo "
+                "datos_entrada=new_messages=%d",
+                len(new_messages),
+            )
             new_exchanges = self._exchange_builder.build(new_messages)
             self._classifier.classify_exchanges(new_exchanges)
 
@@ -206,6 +246,15 @@ class IncrementalCycle:
                     expanded[tema] = exs
 
             blocks = self._packer.pack(expanded) if expanded else []
+            pipeline_pasos.info(
+                "P12 fin (%.3fs): OK new_exchanges=%d temas_afectados=%d blocks=%d "
+                "datos_salida=blocks=%d",
+                time.time() - _t_p12_inc,
+                len(new_exchanges),
+                len(temas_afectados),
+                len(blocks),
+                len(blocks),
+            )
 
             # Actualizar metadata
             new_ts = max(m.timestamp for m in all_messages)
@@ -226,6 +275,14 @@ class IncrementalCycle:
             # Antes de v6.6, los bloques se generaban en memoria pero no se
             # persistían, causando que el metadata y el índice quedaran
             # desincronizados con los bloques físicos.
+            # v7.5 F6 (D10): marca P13 inicio/fin con timestamp + duración + I/O data.
+            _t_p13_inc = time.time()
+            pipeline_pasos.info(
+                "P13 inicio: escribir bloques físicos + generar archivos recuperación "
+                "datos_entrada=blocks=%d exchanges=%d",
+                len(blocks),
+                len(all_exchanges),
+            )
             self._escribir_bloques_fisicos(blocks)
 
             # v6.6 F5 (Bug 11 fix): invocar EstadoGenerator y DecisionesGenerator
@@ -236,6 +293,13 @@ class IncrementalCycle:
 
             # v4.4: regenerar el índice (Sistema 3)
             self._regenerar_indice(metadata)
+            pipeline_pasos.info(
+                "P13 fin (%.3fs): OK bloques_escritos=%d archivos_regenerados=true "
+                "datos_salida=new_ts=%s",
+                time.time() - _t_p13_inc,
+                len(blocks),
+                new_ts,
+            )
 
             logger.info(
                 "Incremental completado: %d nuevos intercambios, %d bloques regenerados (selectivo)",

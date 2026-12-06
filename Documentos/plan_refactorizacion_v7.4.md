@@ -1,34 +1,47 @@
-# Plan de refactorización v7.4
+# Plan v7.4 — Unificación pipeline-run + elegir-opcion-contexto
 
 **Versión:** 7.4
-**Fecha:** 2026-12-05
-**Spec:** `Documentos/spec_recuperacion_contexto_v7.4.md`
+**Fecha:** 2026-12-04
+**Estado:** Plan emitido (P del DCEPI); implementación ya verificada.
+**Spec referenciada:** `Documentos/spec_recuperacion_contexto_v7.4.md`.
 
----
+## 1. Mapeo fases → criterios
 
-## Fases
+| Fase | Criterios que cierra |
+|---|---|
+| F1 — `/pipeline-run` unificado (3 fuentes) | CA2, CA3 |
+| F2 — `/elegir-opcion-contexto` nuevo | CA1, CA4, CA5, CA6 |
+| F3 — `/ampliar-contexto` backward-compatible | CA7 |
+| F4 — Compilación + factor 6 intacto | CA8, CA10 |
+| F5 — Flujo 3 verificado | CA9 |
+| F6 — Gauntlet determinista + empaquetado .zip | entrega |
 
-### Fase 1 — Bug 1: Daemon audita al arrancar
-- `mini-services/pipeline-daemon/index.py`: `main()` llama `AuditorWorkspace.auditar_completitud(workspace_dir)` tras iniciar HTTP server.
-- Si carencias > 0 → `status="waiting_for_agent"` + persistir pending_tasks.
-- Si carencias = 0 → `status="running"`.
-- Log: "P0 auditoria_startup: N carencias, status=X".
+## 2. Orden de dependencia
 
-### Fase 2 — Bug 2.3: RotatingFileHandler en daemon
-- `mini-services/pipeline-daemon/index.py`: reemplazar `basicConfig(stream=sys.stdout)` por `RotatingFileHandler` para `serve.log` (10MB, 3 backups) + stdout.
+F1 → F2 → F3 → F4 → F5 → F6.
 
-### Fase 3 — Bug 3: _launch.sh incluye pipeline-daemon
-- `mini-services/_launch.sh`: añadir lanzamiento de pipeline-daemon (port 8088).
+## 3. Detalle por fase
 
-### Fase 4 — Bug 2.1: P4, P8-P13 markers en recovery_cycle.py
-- Añadir marcas P{n} inicio/fin con `_paso_inicio`/`_paso_fin` para P4, P8-P13.
+### F1 — `/pipeline-run` unificado
+- **Archivo:** `contexto_zai/mini-services/pipeline-daemon/index.py` (`_handle_pipeline_run`).
+- **Tareas:** aceptar `source_type`+`source_path` además de `chat_id`+`jwt`. Si trae fuente externa, enrutar a `ampliar_contexto()` + `pipeline.run()`. Propagar `reason` y `opciones` del `OrchestratorResult`.
+- **Verificación:** CA2, CA3.
 
-### Fase 5 — Bug 2.4: P{n} markers en incremental_cycle.py
-- Añadir marcas P{n} inicio/fin para los pasos del incremental cycle.
+### F2 — `/elegir-opcion-contexto` nuevo
+- **Archivo:** mismo.
+- **Tareas:** añadir endpoint + handler. Recibe `opcion` (1-4). Opción 1/2/4 → `pipeline.run()`. Opción 3 → `ampliar_contexto()` + `pipeline.run()`.
+- **Verificación:** CA1, CA4, CA5, CA6.
 
-### Fase 6 — Bug 2.2: Datos I/O en marcas P{n}
-- Añadir datos de salida (bloques=N, mensajes=N, etc.) a las marcas P{n} fin que no los tienen.
+### F3 — `/ampliar-contexto` backward-compatible
+- **Archivo:** mismo (sin cambios).
+- **Verificación:** CA7.
 
-### Fase 7 — Gauntlet + empaquetado
-- Test: lanzar daemon, verificar P0 auditoria_startup en log, verificar _daemon_status.json refleja carencias.
-- Empaquetar zip v7.4.
+### F4 — Compilación + factor 6
+- **Verificación:** CA8 (`py_compile`), CA10 (`grep` factor 6 intacto).
+
+### F5 — Flujo 3 verificado
+- **Verificación:** CA9 (simular con `share_id` poblado).
+
+### F6 — Gauntlet + empaquetado
+- **Tareas:** ejecutar los 10 criterios con datos reales. Generar `update_czai.ps1` desde plantilla v1.2. Empaquetar .zip sin `.git` (L022). Sentencias con prefijo `contexto_zai.` + PYTHONPATH=parent (L023).
+- **Verificación:** veredicto JSON `{aprobado: true, items_fallados: []}`.

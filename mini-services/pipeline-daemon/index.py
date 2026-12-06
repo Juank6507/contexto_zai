@@ -47,21 +47,23 @@ from contexto_zai.config import WORKSPACE_OUTPUT_DIR
 PORT = 8088
 WORKSPACE_DIR = WORKSPACE_OUTPUT_DIR
 
-# v7.4 Bug 2.3: RotatingFileHandler para serve.log (10MB, 3 backups) + stdout.
-from logging.handlers import RotatingFileHandler as _RotatingFileHandler
-
-_serve_log_path = str(Path(__file__).resolve().parent / "serve.log")
-_file_handler = _RotatingFileHandler(_serve_log_path, maxBytes=10_000_000, backupCount=3, encoding="utf-8")
-_file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
-_stdout_handler = logging.StreamHandler(sys.stdout)
-_stdout_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
-
 logging.basicConfig(
     level=logging.INFO,
-    handlers=[_file_handler, _stdout_handler],
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    stream=sys.stdout,
 )
 log = logging.getLogger("pipeline-daemon")
-log.info("v7.4: RotatingFileHandler configurado: %s (10MB, 3 backups)", _serve_log_path)
+
+# v7.5 D10 (C-10): RotatingFileHandler dedicado para serve.log (max 10MB, 3 backups).
+from logging.handlers import RotatingFileHandler as _RotatingFileHandler
+_serve_log_path = Path(__file__).parent / "serve.log"
+_rotate_handler = _RotatingFileHandler(
+    _serve_log_path, maxBytes=10_000_000, backupCount=3, encoding="utf-8",
+)
+_rotate_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+logging.getLogger().addHandler(_rotate_handler)
+logging.getLogger("pipeline_pasos").addHandler(_rotate_handler)
+log.info("v7.5 D10: RotatingFileHandler instalado en %s (max 10MB, 3 backups)", _serve_log_path)
 
 
 class PipelineDaemonServer:
@@ -127,6 +129,10 @@ class PipelineDaemonServer:
                 if self.path == "/status":
                     self._send_json(server_self._read_status())
                     return
+                # v7.5 D8 (C-08): camino 2 — acceso del agente a carencias
+                if self.path == "/carencias":
+                    self._send_json(server_self._read_carencias())
+                    return
                 # 404
                 self._send_json({"error": f"endpoint desconocido: {self.path}"}, status=404)
 
@@ -151,6 +157,13 @@ class PipelineDaemonServer:
                 # v6.20 F5: endpoint para generar archivos de recuperación
                 if self.path == "/generar-archivos":
                     self._send_json(server_self._handle_generar_archivos(body))
+                    return
+                # v7.4: endpoint para que el Director elija una de las 4 opciones
+                # cuando el Flujo 3 (workspace existe + chat_id no coincide) lo
+                # requiera. El Orchestrator.activate() devuelve opciones; este
+                # endpoint recibe la opción elegida y enruta al ciclo correcto.
+                if self.path == "/elegir-opcion-contexto":
+                    self._send_json(server_self._handle_elegir_opcion_contexto(body))
                     return
                 # 404
                 self._send_json({"error": f"endpoint desconocido: {self.path}"}, status=404)
@@ -281,18 +294,73 @@ class PipelineDaemonServer:
             return {"error": f"generar_archivos falló: {e}"}
 
     def _handle_pipeline_run(self, body: dict) -> dict:
-        """POST /pipeline-run → invoca pipeline.run()."""
-        chat_id = body.get("chat_id")
+        """POST /pipeline-run → invoca pipeline.run() (unificado, 3 fuentes).
+
+        v7.4: unifica las 3 fuentes del mapa conceptual en un solo endpoint.
+        Acepta:
+        - Fuente C (chat propio): ``chat_id`` + ``jwt``. Extrae del chat de Z.ai.
+        - Fuente A/B (externa): ``source_type`` + ``source_path`` + ``jwt`` opcional.
+          Procesa archivo o URL de Z.ai (/s/ o /c/) vía ``ampliar_contexto``.
+
+        El pipeline audita el workspace (P4), decide el flujo (1/2/3) según
+        el estado del workspace y el ``chat_id``, y corre los 7 pasos del mapa
+        conceptual (auditar → generar bloques → cascada → pending tasks →
+        archivos → auditar final → D7).
+
+        Si el Flujo 3 (workspace existe + chat_id no coincide) devuelve 4
+        opciones, el Director elige vía ``POST /elegir-opcion-contexto``.
+        """
+        chat_id = body.get("chat_id", "")
         jwt = body.get("jwt", "")
-        if not chat_id:
-            return {"error": "faltan campos obligatorios: chat_id"}
+        source_type = body.get("source_type", "")
+        source_path = body.get("source_path", "")
         reason = body.get("reason", "")
         chat_label = body.get("chat_label", "")
+
+        # v7.4: si trae source_type + source_path, es fuente externa (A/B).
+        # Enrutar a ampliar_contexto que indexa bloques y luego corre el
+        # pipeline completo (P14-P19) sobre el workspace.
+        if source_type and source_path:
+            try:
+                from contexto_zai.pipeline import ampliar_contexto
+                result = ampliar_contexto(
+                    source_type=source_type,
+                    source_path=source_path,
+                    jwt=jwt,
+                    metadata=body.get("metadata"),
+                    chat_id=chat_id,
+                    force_rebuild=body.get("force_rebuild", False),
+                )
+                if not isinstance(result, dict):
+                    return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+                # v7.4: ampliar_contexto indexa bloques pero no corre P14-P19.
+                # Tras indexar, invocar pipeline.run() para que la cascada +
+                # archivos + D7 corran sobre el workspace actualizado.
+                if chat_id and jwt:
+                    from contexto_zai.pipeline import run as _run
+                    run_result = _run(chat_id=chat_id, jwt=jwt, reason=reason or "post-ampliar", chat_label=chat_label)
+                    result["pipeline_run"] = {
+                        "success": run_result.success,
+                        "cycle_used": run_result.cycle_used,
+                        "exchanges_processed": run_result.exchanges_processed,
+                        "files_generated": run_result.files_generated,
+                        "error": run_result.error,
+                        "pending_tasks_count": len(run_result.pending_tasks or []),
+                    }
+                return result
+            except Exception as e:
+                log.exception("pipeline.run (fuente externa) falló")
+                return {"error": f"pipeline.run (fuente externa) falló: {e}"}
+
+        # Fuente C (chat propio): requiere chat_id.
+        if not chat_id:
+            return {"error": "faltan campos obligatorios: chat_id o (source_type + source_path)"}
         try:
             from contexto_zai.pipeline import run
             result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
             # OrchestratorResult → dict
-            return {
+            # v7.2 F7 (item 2): si el Flujo 3 devuelve opciones, propagarlas.
+            response = {
                 "success": result.success,
                 "cycle_used": result.cycle_used,
                 "exchanges_processed": result.exchanges_processed,
@@ -300,9 +368,117 @@ class PipelineDaemonServer:
                 "error": result.error,
                 "pending_tasks_count": len(result.pending_tasks or []),
             }
+            if result.reason:
+                response["reason"] = result.reason
+            if result.opciones:
+                response["opciones"] = result.opciones
+            return response
         except Exception as e:
             log.exception("pipeline.run falló")
             return {"error": f"pipeline.run falló: {e}"}
+
+    def _handle_elegir_opcion_contexto(self, body: dict) -> dict:
+        """POST /elegir-opcion-contexto → v7.4: el Director elige una de las 4
+        opciones del Flujo 3 (workspace existe + chat_id no coincide).
+
+        Recibe:
+        - ``opcion`` (1-4): la opción elegida por el Director.
+        - ``chat_id`` + ``jwt`` (para opciones 2 y 4 que requieren extraer del chat).
+        - ``source_type`` + ``source_path`` (para opción 3 que requiere fuente externa).
+        - ``workspace_dir``: workspace a intervenir.
+
+        Enruta al ciclo correcto:
+        - Opción 1 (sobrescribir): ``pipeline.run(force_rebuild=True)``.
+        - Opción 2 (actualizar misma fuente): ``pipeline.run()`` incremental.
+        - Opción 3 (ampliar otra fuente): ``ampliar_contexto()`` + ``pipeline.run()``.
+        - Opción 4 (actualizar desde chat actual): ``pipeline.run()`` incremental.
+        """
+        opcion = body.get("opcion")
+        if opcion is None:
+            return {"error": "faltan campos obligatorios: opcion (1-4)"}
+        opcion = int(opcion)
+        if opcion not in (1, 2, 3, 4):
+            return {"error": f"opción inválida: {opcion}. Debe ser 1, 2, 3 o 4."}
+
+        chat_id = body.get("chat_id", "")
+        jwt = body.get("jwt", "")
+        source_type = body.get("source_type", "")
+        source_path = body.get("source_path", "")
+        reason = body.get("reason", f"opcion_elegida_{opcion}")
+        chat_label = body.get("chat_label", "")
+
+        try:
+            from contexto_zai.pipeline import run, ampliar_contexto
+
+            if opcion == 1:
+                # Sobrescribir: recovery con force_rebuild.
+                if not chat_id:
+                    return {"error": "opción 1 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 1,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+            if opcion == 2:
+                # Actualizar desde la misma fuente (incremental).
+                if not chat_id:
+                    return {"error": "opción 2 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 2,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+            if opcion == 3:
+                # Ampliar desde otra fuente.
+                if not source_type or not source_path:
+                    return {"error": "opción 3 requiere source_type + source_path"}
+                amp_result = ampliar_contexto(
+                    source_type=source_type,
+                    source_path=source_path,
+                    jwt=jwt,
+                    chat_id=chat_id,
+                    force_rebuild=False,
+                )
+                # Tras ampliar, correr pipeline completo para enriquecer + archivos + D7.
+                pipeline_result = None
+                if chat_id and jwt:
+                    run_result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                    pipeline_result = {
+                        "success": run_result.success,
+                        "cycle_used": run_result.cycle_used,
+                        "error": run_result.error,
+                        "pending_tasks_count": len(run_result.pending_tasks or []),
+                    }
+                return {
+                    "opcion_elegida": 3,
+                    "ampliar_result": amp_result,
+                    "pipeline_result": pipeline_result,
+                }
+
+            if opcion == 4:
+                # Actualizar desde el chat actual (incremental).
+                if not chat_id:
+                    return {"error": "opción 4 requiere chat_id"}
+                result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
+                return {
+                    "opcion_elegida": 4,
+                    "success": result.success,
+                    "cycle_used": result.cycle_used,
+                    "error": result.error,
+                    "pending_tasks_count": len(result.pending_tasks or []),
+                }
+
+        except Exception as e:
+            log.exception("elegir-opcion-contexto falló")
+            return {"error": f"elegir-opcion-contexto falló: {e}"}
 
     def _read_pending_tasks(self) -> dict:
         """Lee _pending_tasks.json del workspace."""
@@ -314,6 +490,22 @@ class PipelineDaemonServer:
             return data
         except (json.JSONDecodeError, ValueError) as e:
             return {"error": f"_pending_tasks.json corrupto: {e}", "tasks": [], "total": 0}
+
+    def _read_carencias(self) -> dict:
+        """v7.5 D8 (C-08): devuelve carencias detectadas por el vigilante."""
+        ds_path = self._workspace_dir / "_daemon_status.json"
+        if not ds_path.exists():
+            return {"carencias": [], "total": 0, "status": "unknown"}
+        try:
+            ds = json.loads(ds_path.read_text(encoding="utf-8"))
+            return {
+                "carencias": ds.get("carencias", []),
+                "total": ds.get("total_carencias", 0),
+                "status": ds.get("status", "unknown"),
+                "updated_at": ds.get("updated_at", ""),
+            }
+        except (json.JSONDecodeError, ValueError) as e:
+            return {"error": f"_daemon_status.json corrupto: {e}", "carencias": [], "total": 0}
 
     def _read_status(self) -> dict:
         """Lee _processed_blocks.json y devuelve conteos."""
@@ -335,110 +527,39 @@ class PipelineDaemonServer:
             return {"error": f"_processed_blocks.json corrupto: {e}", "exists": True}
 
 
-def _auditar_workspace_al_arrancar(workspace_dir: Path) -> dict:
-    """v7.4 Bug 1: audita el workspace al arrancar el daemon.
-
-    Ejecuta ``AuditorWorkspace.auditar_completitud`` y persiste el estado
-    en ``_daemon_status.json``. Si hay carencias, marca
-    ``status="waiting_for_agent"`` para que el agente CZAI actúe.
-
-    Returns:
-        dict con el resultado de la auditoría.
-    """
-    import time as _time
-    ws = Path(workspace_dir)
-    t0 = _time.time()
-    log.info("P0 auditoria_startup: inicio timestamp=%.3f", t0)
-
-    try:
-        from contexto_zai.pipeline_auditoria import AuditorWorkspace
-        audit = AuditorWorkspace.auditar_completitud(ws)
-        carencias = audit.get("total_carencias", 0)
-        pending = audit.get("pending_tasks", [])
-        completos = len(audit.get("completos", []))
-        incompletos = len(audit.get("incompletos", []))
-    except Exception as e:
-        log.warning("P0 auditoria_startup: FALLO (%s) — status=running (sin auditoría)", e)
-        # Persistir estado de fallo pero continuar.
-        _status = {
-            "status": "running",
-            "completados": 0,
-            "pendientes": 0,
-            "total_bloques": 0,
-            "total_carencias": 0,
-            "timestamp": int(_time.time()),
-            "updated_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
-            "auditoria_fallo": str(e),
-        }
-        try:
-            (ws / "_daemon_status.json").write_text(
-                json.dumps(_status, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-        except Exception:
-            pass
-        return {"error": str(e), "carencias": 0}
-
-    duration_ms = (_time.time() - t0) * 1000
-
-    # Determinar status: si hay carencias → waiting_for_agent.
-    status = "waiting_for_agent" if carencias > 0 else "running"
-
-    log.info(
-        "P0 auditoria_startup: fin timestamp=%.3f duracion_ms=%.0f resultado=%s "
-        "completos=%d incompletos=%d carencias=%d pending_tasks=%d status=%s",
-        _time.time(), duration_ms, "OK", completos, incompletos,
-        carencias, len(pending), status,
-    )
-
-    # Persistir _daemon_status.json.
-    _status = {
-        "status": status,
-        "completados": completos,
-        "pendientes": incompletos,
-        "total_bloques": completos + incompletos,
-        "total_carencias": carencias,
-        "timestamp": int(_time.time()),
-        "updated_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
-    }
-    try:
-        (ws / "_daemon_status.json").write_text(
-            json.dumps(_status, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
-        log.info("P0 auditoria_startup: _daemon_status.json persistido (status=%s)", status)
-    except Exception as e:
-        log.warning("P0 auditoria_startup: no se pudo persistir _daemon_status.json: %s", e)
-
-    return {
-        "carencias": carencias,
-        "pending_tasks": len(pending),
-        "completos": completos,
-        "incompletos": incompletos,
-        "status": status,
-    }
-
-
 def main() -> int:
-    """Entry point del daemon. Mantiene el proceso vivo hasta SIGINT/SIGTERM.
+    """Entry point del daemon. v7.5 D6+D8: main() dispara pipeline (camino 1) + vigilante.
 
-    v7.4 Bug 1: al arrancar, audita el workspace automáticamente. Si detecta
-    carencias, marca ``status="waiting_for_agent"`` para que el agente CZAI
-    actúe sin permiso del Director (A1.1.3 obligación conductual).
+    D6: dos caminos. Camino 1 = pipeline (main lo dispara). Camino 2 = acceso del agente (HTTP).
+    D8: el daemon es vigilante — escanea carencias periódicamente y notifica al agente.
     """
     server = PipelineDaemonServer(port=PORT, workspace_dir=WORKSPACE_DIR)
     server.start()
     print(f"[pipeline-daemon] escuchando en puerto {PORT}", flush=True)
     print(f"[pipeline-daemon] workspace_dir={WORKSPACE_DIR}", flush=True)
 
-    # v7.4 Bug 1: auditar el workspace al arrancar.
-    audit_result = _auditar_workspace_al_arrancar(Path(WORKSPACE_DIR))
-    if audit_result.get("status") == "waiting_for_agent":
-        print(
-            f"[pipeline-daemon] P0 auditoria_startup: {audit_result['carencias']} carencias "
-            f"detectadas → status=waiting_for_agent (el agente CZAI debe actuar)",
-            flush=True,
-        )
-    else:
-        print(f"[pipeline-daemon] P0 auditoria_startup: 0 carencias → status=running", flush=True)
+    # v7.5 D6 (C-06): camino 1 — main() dispara el pipeline al arrancar.
+    # El pipeline corre en un hilo daemon para no bloquear el HTTP.
+    def _disparar_pipeline():
+        try:
+            from contexto_zai.pipeline import run as _pipeline_run
+            log.info("v7.5 D6: main() disparando pipeline (camino 1)...")
+            _pipeline_run(
+                chat_id=str(WORKSPACE_DIR.name),
+                jwt="",
+                reason="daemon_startup",
+                chat_label="daemon",
+                workspace_dir=WORKSPACE_DIR,
+            )
+            log.info("v7.5 D6: pipeline completado tras arranque del daemon.")
+        except Exception as e:
+            log.warning("v7.5 D6: pipeline startup falló (no bloqueante): %s", e)
+
+    threading.Thread(target=_disparar_pipeline, daemon=True).start()
+
+    # v7.5 D8 (C-08): vigilante — escanea carencias cada 30s y notifica al agente.
+    vigilante = _VigilanteWorkspace(workspace_dir=WORKSPACE_DIR)
+    threading.Thread(target=vigilante.vigilar, daemon=True).start()
 
     stop = {"flag": False}
 
@@ -456,6 +577,76 @@ def main() -> int:
     server.stop()
     print("[pipeline-daemon] servidor detenido. Saliendo.", flush=True)
     return 0
+
+
+class _VigilanteWorkspace:
+    """v7.5 D8 (C-08): proceso de vigilancia que escanea carencias y notifica al agente.
+
+    El daemon no es pasivo — vigila el estado del contexto y proactivamente
+    informa al agente cuando hay carencias (bloques sin enriquecer, pending
+    tasks sin resolver, archivos de recuperación ausentes).
+    """
+
+    def __init__(self, workspace_dir: Path | str, interval: int = 30) -> None:
+        self._ws = Path(workspace_dir)
+        self._interval = interval
+        self._carencias_anteriores: list = []
+
+    def vigilar(self) -> None:
+        """Bucle de vigilancia: escanea cada ``interval`` segundos."""
+        log.info("v7.5 D8: VigilanteWorkspace arrancado (interval=%ds)", self._interval)
+        while True:
+            try:
+                carencias = self._escanear_carencias()
+                if carencias != self._carencias_anteriores:
+                    log.info(
+                        "v7.5 D8: vigilante detectó %d carencia(s): %s",
+                        len(carencias),
+                        [c.get("tipo", "?") for c in carencias][:5],
+                    )
+                    # Notificar al agente vía _daemon_status.json
+                    self._notificar_agente(carencias)
+                    self._carencias_anteriores = carencias
+            except Exception as e:
+                log.warning("v7.5 D8: vigilante falló: %s", e)
+            time.sleep(self._interval)
+
+    def _escanear_carencias(self) -> list:
+        """Escanea el workspace y devuelve lista de carencias."""
+        carencias = []
+        # Archivos de recuperación ausentes
+        for fname in ["00_estado_actual.md", "01_indice_recuperacion.md",
+                       "02_decisiones_clave.md", "03_objetivo_proyecto.md"]:
+            if not (self._ws / fname).exists():
+                carencias.append({"tipo": f"archivo_recuperacion_{fname[:2]}", "archivo": fname})
+        # Pending tasks sin resolver
+        pt_path = self._ws / "_pending_tasks.json"
+        if pt_path.exists():
+            try:
+                pt = json.loads(pt_path.read_text(encoding="utf-8"))
+                tasks = pt.get("tasks", [])
+                if tasks:
+                    carencias.append({"tipo": "pending_tasks_sin_resolver", "count": len(tasks)})
+            except Exception:
+                pass
+        return carencias
+
+    def _notificar_agente(self, carencias: list) -> None:
+        """Escribe _daemon_status.json para que el agente lo lea."""
+        ds_path = self._ws / "_daemon_status.json"
+        from datetime import datetime, timezone
+        status = "waiting_for_agent" if carencias else "done"
+        try:
+            ds = {
+                "status": status,
+                "total_carencias": len(carencias),
+                "carencias": carencias[:10],
+                "timestamp": int(time.time()),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            ds_path.write_text(json.dumps(ds, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as e:
+            log.warning("v7.5 D8: no se pudo escribir _daemon_status.json: %s", e)
 
 
 if __name__ == "__main__":

@@ -347,7 +347,13 @@ class ContextoPipeline:
                     "v6.14 P16: Auditoría final (post-enriquecimiento): %d completos, %d incompletos, metadata_valida=%s",
                     len(audit_final["completos"]), len(audit_final["incompletos"]), audit_final["metadata_valida"],
                 )
-                _paso_fin(16, _t_p16, ok=True)
+                # v7.5 F7 (D10): I/O data en P16 fin.
+                _paso_fin(16, _t_p16, ok=True, extra=(
+                    f" datos_entrada=workspace_dir={workspace_dir} "
+                    f"datos_salida=completos={len(audit_final['completos'])} "
+                    f"incompletos={len(audit_final['incompletos'])} "
+                    f"metadata_valida={audit_final['metadata_valida']}"
+                ))
                 # v7.2 F8: P16 fin — resultado=OK (duracion_ms ya en _paso_fin).
                 _t_p16_end = time.time()
                 pipeline_pasos.info("P16 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -373,7 +379,13 @@ class ContextoPipeline:
                     result=result,
                     workspace_dir=workspace_dir,
                 )
-                _paso_fin(17, _t_p17, ok=True)
+                # v7.5 F7 (D10): I/O data en P17 fin.
+                _paso_fin(17, _t_p17, ok=True, extra=(
+                    f" datos_entrada=workspace_dir={workspace_dir} "
+                    f"pending_tasks_entrada={(len(result.pending_tasks) if getattr(result, 'pending_tasks', None) else 0)} "
+                    f"datos_salida=pending_tasks_restantes="
+                    f"{(len(result.pending_tasks) if getattr(result, 'pending_tasks', None) else 0)}"
+                ))
                 # v7.2 F8: P17 fin — resultado=OK.
                 _t_p17_end = time.time()
                 pipeline_pasos.info("P17 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -392,7 +404,11 @@ class ContextoPipeline:
                 # v6.4 F1: consolidar decisiones del LLM (de _responses/) en 02_decisiones_clave.md
                 # v6.14: paso P18 del proceso de 19 pasos.
                 SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
-                _paso_fin(18, _t_p18, ok=True)
+                # v7.5 F7 (D10): I/O data en P18 fin.
+                _paso_fin(18, _t_p18, ok=True, extra=(
+                    f" datos_entrada=workspace_dir={workspace_dir} "
+                    f"datos_salida=02_decisiones_clave_md_actualizado=true"
+                ))
                 # v7.2 F8: P18 fin — resultado=OK.
                 _t_p18_end = time.time()
                 pipeline_pasos.info("P18 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -416,7 +432,11 @@ class ContextoPipeline:
                 # se invoca como placeholder inicial (sin temas) — P19 lo sobrescribe
                 # con contenido real.
                 SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
-                _paso_fin(19, _t_p19, ok=True)
+                # v7.5 F7 (D10): I/O data en P19 fin.
+                _paso_fin(19, _t_p19, ok=True, extra=(
+                    f" datos_entrada=workspace_dir={workspace_dir} "
+                    f"datos_salida=01_indice_recuperacion_md_regenerado=true"
+                ))
                 # v7.2 F8: P19 fin — resultado=OK.
                 _t_p19_end = time.time()
                 pipeline_pasos.info("P19 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -1283,7 +1303,12 @@ class ContextoPipeline:
                         workspace_dir=workspace,
                         is_chat_chronological=False,
                     )
-                    _paso_fin(7, _t_p7, ok=True)
+                    # v7.5 F7 (D10): I/O data en P7 fin.
+                    _paso_fin(7, _t_p7, ok=True, extra=(
+                        f" datos_entrada=workspace_dir={workspace} "
+                        f"is_chat_chronological=False "
+                        f"datos_salida=collect_responses_aplicado=true"
+                    ))
                     # v7.2 F8: P7 fin — resultado=OK.
                     _t_p7_end = time.time()
                     pipeline_pasos.info("P7 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -1459,7 +1484,13 @@ class ContextoPipeline:
                         len(audit_final["incompletos"]),
                         audit_final["metadata_valida"],
                     )
-                    _paso_fin(11, _t_p11, ok=True)
+                    # v7.5 F7 (D10): I/O data en P11 fin.
+                    _paso_fin(11, _t_p11, ok=True, extra=(
+                        f" datos_entrada=workspace_dir={workspace} "
+                        f"datos_salida=completos={len(audit_final['completos'])} "
+                        f"incompletos={len(audit_final['incompletos'])} "
+                        f"metadata_valida={audit_final['metadata_valida']}"
+                    ))
                     # v7.2 F8: P11 fin — resultado=OK.
                     _t_p11_end = time.time()
                     pipeline_pasos.info("P11 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -1516,7 +1547,11 @@ class ContextoPipeline:
                     SubprocesoArchivos._consolidar_decisiones_llm(
                         workspace_dir=workspace
                     )
-                    _paso_fin(13, _t_p13, ok=True)
+                    # v7.5 F7 (D10): I/O data en P13 fin.
+                    _paso_fin(13, _t_p13, ok=True, extra=(
+                        f" datos_entrada=workspace_dir={workspace} "
+                        f"datos_salida=02_decisiones_clave_md_actualizado=true"
+                    ))
                     # v7.2 F8: P13 fin — resultado=OK.
                     _t_p13_end = time.time()
                     pipeline_pasos.info("P13 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",

@@ -228,7 +228,7 @@ class SubprocesoArchivos:
                     "sandbox de Z.ai en la ruta ``/home/z/my-project/`` "
                     "(Next.js + Bun + Python venv).\n\n"
                     "## G0.B — Norte del proyecto\n\n"
-                    "<!-- pendiente_enriquecer_w3:norte -->\n\n"
+                    "\n\n"
                     "## G0.C — Acta de nacimiento\n\n"
                     "__ACTA_NACIMIENTO__\n"
                 )

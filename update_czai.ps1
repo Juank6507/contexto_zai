@@ -69,7 +69,7 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.4"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "7.5"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
@@ -110,7 +110,8 @@ $SentenciasPrueba = @(
 $TestsE2E = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.generation.indice_generator import IndiceGenerator; import inspect; src = inspect.getsource(IndiceGenerator._find_tokens_for_tema); assert 'n/a' in src; print('OK D5')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import ThematicBlock, Exchange, Message, MessageRole; m1 = Message(seq=1, role=MessageRole.USER, timestamp=1788482830, content='x'); m2 = Message(seq=2, role=MessageRole.USER, timestamp=1788854700, content='y'); ex1 = Exchange(id=1, director_msg=m1, topic='t', start_timestamp=1788482830, end_timestamp=1788482900); ex2 = Exchange(id=2, director_msg=m2, topic='t', start_timestamp=1788854700, end_timestamp=1788854800); b = ThematicBlock(filename='b.md'); b.add_exchange(ex2); b.add_exchange(ex1); ps = b.period_str; assert '2026' in ps and '->' in ps; print('OK v7.1.1 F2.3:', ps)`""
+    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import ThematicBlock, Exchange, Message, MessageRole; m1 = Message(seq=1, role=MessageRole.USER, timestamp=1788482830, content='x'); m2 = Message(seq=2, role=MessageRole.USER, timestamp=1788854700, content='y'); ex1 = Exchange(id=1, director_msg=m1, topic='t', start_timestamp=1788482830, end_timestamp=1788482900); ex2 = Exchange(id=2, director_msg=m2, topic='t', start_timestamp=1788854700, end_timestamp=1788854800); b = ThematicBlock(filename='b.md'); b.add_exchange(ex2); b.add_exchange(ex1); ps = b.period_str; assert '2026' in ps and '->' in ps; print('OK v7.1.1 F2.3:', ps)`"",
+    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('mini-services/pipeline-daemon/index.py',encoding='utf-8').read(); assert '/elegir-opcion-contexto' in src; assert '/pipeline-run' in src; print('OK v7.4 endpoints')`""
 )
 
 # (c) Condiciones previas (I.3.c): cada comando debe terminar en exit 0 para cumplir

@@ -1,5 +1,11 @@
 """contexto_zai/pipeline_cascada.py -- Cascada de acceso al LLM (v7.0 modularizado).
 
+v7.5 D2 (C-02): Esta cascada es SÓLO acceso al LLM (N1→N2→N3). No crea ni
+persiste pending tasks — esa responsabilidad es del W3
+(``pipeline_w3.CicloW3._crear_pending_task``). La cascada proporciona LLM;
+el W3 gestiona las tareas, itera hasta 5 veces, y si no completa, crea
+la pending task con bundle completo (D9).
+
 Contiene:
 - ``CascadaAccesoLLM`` (v6.15 F3-F5) — clase que ejecuta la cascada
   3 niveles por bloque (N1 Worker Bun → N2 Proxy Z.ai → N3 subagentes
@@ -1166,21 +1172,9 @@ class CascadaAccesoLLM:
             context=ctx,
             tipo="generacion_texto",
         )
-        self._pending_tasks.append(task)
-        try:
-            _persistir_pending_task_en_disco(
-                workspace_dir=self._workspace_dir, task=task
-            )
-        except Exception as e:
-            logger.warning(
-                "v7.2 F1: persistir pending_task generacion_texto falló: %s", e,
-            )
-        logger.info(
-            "v7.2 F1: N3 publicó pending_task tipo=generacion_texto "
-            "(tipo_validador=%s) para que el agente CZAI la ejecute vía Task tool.",
-            tipo_validador,
-        )
-        return False, ""
+        # v7.5 D2 (C-02): la cascada NO crea ni persiste pending tasks.
+        # Devuelve la tarea al llamador (W3) para que él la gestione.
+        return task, ""
 
     def _escribir_checkpoint(self) -> None:
         """v6.16 F2 (criterios 35, 36): escribe ``_cascada_checkpoint.json``.
@@ -1619,18 +1613,9 @@ class CascadaAccesoLLM:
                 prompt=prompt,
                 context={"filename": filename, "chat_label": "cascada_n3"},
             )
-            self._pending_tasks.append(task)
-            # v6.17 F11: persistencia vía _persistir_pending_task_en_disco
-            # (la misma función que usa _post_bloque y el bucle D7).
-            _persistir_pending_task_en_disco(
-                workspace_dir=self._workspace_dir, task=task
-            )
-            logger.info(
-                "v6.17 F2: Nivel 3 publicó pending_task para %s con "
-                "PROMPT_FUSIONADO_W1W2W3 (para que el agente CZAI la "
-                "procese con Task tool).",
-                filename,
-            )
+            # v7.5 D2 (C-02): la cascada NO crea ni persiste pending tasks.
+            # Devuelve la tarea al llamador (W3) para que él la gestione.
+            return task
 
         # 3. Devolver False (el agente CZAI debe procesar las pending_tasks).
         return False

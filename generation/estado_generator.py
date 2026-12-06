@@ -455,14 +455,13 @@ class EstadoGenerator:
                         restrictions.append(template.format(captured))
 
         if not restrictions:
-            # v7.2 F3 (item 5): el placeholder hueco "No se identifican
+            # v7.5 F4 (D4): el placeholder hueco "No se identifican
             # restricciones explícitas..." está ELIMINADO. Cuando el regex
-            # no atrapa nada Y no hay launcher (W3), se devuelve el marcador
-            # ``<!-- pendiente_enriquecer_w3:d4 -->``. La auditoría (F5)
-            # detecta el marcador y encola ``pending_task`` con
-            # ``tipo="seccion_estado"``. El D7 despacha al subproceso de
-            # archivos → W3 (siempre por cascada tras F2) → Crítico.
-            return "<!-- pendiente_enriquecer_w3:d4 -->"
+            # no atrapa nada Y no hay launcher (W3), se devuelve cadena
+            # vacía (la sección se omite; el W3 la generará vía LLM si
+            # procede). El marcador W3 previo está eliminado
+            # (D4: sin regex/placeholder para tareas LLM).
+            return ""
 
         # Deduplicar
         seen = set()
@@ -736,13 +735,13 @@ class EstadoGenerator:
                     errors.append((error_text, f"{prefix} ... {context}", es_historico, fecha_iso))
 
         if not errors:
-            # v7.2 F3 (item 5): el placeholder hueco "No se identifican
+            # v7.5 F4 (D4): el placeholder hueco "No se identifican
             # errores abiertos..." está ELIMINADO. Cuando el regex no
-            # atrapa nada Y no hay launcher (W3), se devuelve el marcador
-            # ``<!-- pendiente_enriquecer_w3:a3 -->``. La auditoría (F5)
-            # detecta el marcador y encola ``pending_task`` con
-            # ``tipo="seccion_estado"``.
-            return "<!-- pendiente_enriquecer_w3:a3 -->"
+            # atrapa nada Y no hay launcher (W3), se devuelve cadena
+            # vacía (la sección se omite; el W3 la generará vía LLM si
+            # procede). El marcador W3 previo está eliminado
+            # (D4: sin regex/placeholder para tareas LLM).
+            return ""
 
         # Deduplicar por texto de error (preservando la primera ocurrencia)
         seen = set()
@@ -1055,15 +1054,17 @@ class EstadoGenerator:
         if len(recent) >= 2:
             penultimo = recent[-2]
             if not penultimo.agent_msgs:
-                # v7.2 F3 (item 5): placeholder hueco eliminado — el marcador
-                # ``<!-- pendiente_enriquecer_w3:a4 -->`` le indica al W3
-                # (vía auditoría F5 → D7) que debe enriquecer la sección.
-                return "<!-- pendiente_enriquecer_w3:a4 -->"
+                # v7.5 F4 (D4): placeholder hueco eliminado — se devuelve
+                # cadena vacía (la sección se omite; el W3 la generará vía
+                # LLM si procede). El marcador W3 previo está eliminado
+                # (D4: sin regex/placeholder para tareas LLM).
+                return ""
 
         # Caso default
-        # v7.2 F3 (item 5): placeholder hueco "El agente respondió al
-        # último intercambio..." eliminado — marcador en su lugar.
-        return "<!-- pendiente_enriquecer_w3:a4 -->"
+        # v7.5 F4 (D4): placeholder hueco "El agente respondió al
+        # último intercambio..." eliminado — cadena vacía en su lugar
+        # (D4: sin regex/placeholder para tareas LLM).
+        return ""
 
     # -- Ensamblado y truncado --------------------------------------
 
