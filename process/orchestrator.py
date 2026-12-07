@@ -394,9 +394,16 @@ class Orchestrator:
     # -- Métodos privados -------------------------------------------
 
     def _has_metadata(self) -> bool:
-        """Verifica si la metadata tiene datos válidos."""
+        """Verifica si la metadata tiene datos válidos.
+
+        v7.5.1 C-15: sólo exige ``chat_id``. Los contextos generados desde
+        fuente externa no tienen ``share_id``, pero sí tienen ``chat_id``.
+        Exigir ``share_id`` hacía que el Orchestrator tratara un workspace
+        existente como "primera vez" (Caso 1) en vez de detectar el Caso 4
+        (chat_id difiere → presentar 4 opciones al usuario).
+        """
         meta = self._metadata_mgr.read()
-        return bool(meta.chat_id and meta.share_id)
+        return bool(meta.chat_id)
 
     def __repr__(self) -> str:
         return f"Orchestrator(chat_id={self._chat_id[:8]}...)"

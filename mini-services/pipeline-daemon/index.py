@@ -580,73 +580,63 @@ def main() -> int:
 
 
 class _VigilanteWorkspace:
-    """v7.5 D8 (C-08): proceso de vigilancia que escanea carencias y notifica al agente.
+    """v7.5.1 C-16: monitor de progreso del proceso.
 
-    El daemon no es pasivo — vigila el estado del contexto y proactivamente
-    informa al agente cuando hay carencias (bloques sin enriquecer, pending
-    tasks sin resolver, archivos de recuperación ausentes).
+    Vigila si el pipeline/cascada está progresando entre chequeos. Cuenta
+    bloques completos en T1, espera el intervalo, cuenta en T2. Si los
+    números no cambiaron → no hay progreso → N1 (Worker Bun) o N2 (proxy)
+    está stuck. Esto informa a la cascada que debe mover al siguiente nivel.
+
+    NO marca el estado de espera del agente (eso es exclusivo de N3 de la
+    cascada o del D7 final). NO escanea archivos faltantes. NO escribe
+    ``_daemon_status.json``.
     """
 
     def __init__(self, workspace_dir: Path | str, interval: int = 30) -> None:
         self._ws = Path(workspace_dir)
         self._interval = interval
-        self._carencias_anteriores: list = []
+        self._bloques_completos_anterior: int = -1
 
     def vigilar(self) -> None:
-        """Bucle de vigilancia: escanea cada ``interval`` segundos."""
-        log.info("v7.5 D8: VigilanteWorkspace arrancado (interval=%ds)", self._interval)
+        """Bucle de vigilancia: compara progreso entre intervalos."""
+        log.info("v7.5.1 C-16: VigilanteWorkspace arrancado (monitor de progreso, interval=%ds)", self._interval)
         while True:
             try:
-                carencias = self._escanear_carencias()
-                if carencias != self._carencias_anteriores:
-                    log.info(
-                        "v7.5 D8: vigilante detectó %d carencia(s): %s",
-                        len(carencias),
-                        [c.get("tipo", "?") for c in carencias][:5],
-                    )
-                    # Notificar al agente vía _daemon_status.json
-                    self._notificar_agente(carencias)
-                    self._carencias_anteriores = carencias
+                bloques_now = self._contar_bloques_completos()
+                if self._bloques_completos_anterior >= 0:
+                    if bloques_now > self._bloques_completos_anterior:
+                        log.info(
+                            "v7.5.1 C-16: progreso detectado — bloques completos: %d → %d (+%d)",
+                            self._bloques_completos_anterior, bloques_now,
+                            bloques_now - self._bloques_completos_anterior,
+                        )
+                    elif bloques_now == self._bloques_completos_anterior:
+                        log.warning(
+                            "v7.5.1 C-16: sin progreso — bloques completos: %d (sin cambio desde último chequeo). "
+                            "Posible N1/N2 stuck.",
+                            bloques_now,
+                        )
+                self._bloques_completos_anterior = bloques_now
             except Exception as e:
-                log.warning("v7.5 D8: vigilante falló: %s", e)
+                log.warning("v7.5.1 C-16: vigilante falló: %s", e)
             time.sleep(self._interval)
 
-    def _escanear_carencias(self) -> list:
-        """Escanea el workspace y devuelve lista de carencias."""
-        carencias = []
-        # Archivos de recuperación ausentes
-        for fname in ["00_estado_actual.md", "01_indice_recuperacion.md",
-                       "02_decisiones_clave.md", "03_objetivo_proyecto.md"]:
-            if not (self._ws / fname).exists():
-                carencias.append({"tipo": f"archivo_recuperacion_{fname[:2]}", "archivo": fname})
-        # Pending tasks sin resolver
-        pt_path = self._ws / "_pending_tasks.json"
-        if pt_path.exists():
-            try:
-                pt = json.loads(pt_path.read_text(encoding="utf-8"))
-                tasks = pt.get("tasks", [])
-                if tasks:
-                    carencias.append({"tipo": "pending_tasks_sin_resolver", "count": len(tasks)})
-            except Exception:
-                pass
-        return carencias
-
-    def _notificar_agente(self, carencias: list) -> None:
-        """Escribe _daemon_status.json para que el agente lo lea."""
-        ds_path = self._ws / "_daemon_status.json"
-        from datetime import datetime, timezone
-        status = "waiting_for_agent" if carencias else "done"
-        try:
-            ds = {
-                "status": status,
-                "total_carencias": len(carencias),
-                "carencias": carencias[:10],
-                "timestamp": int(time.time()),
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            }
-            ds_path.write_text(json.dumps(ds, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception as e:
-            log.warning("v7.5 D8: no se pudo escribir _daemon_status.json: %s", e)
+    def _contar_bloques_completos(self) -> int:
+        """Cuenta bloques con RESUMEN + 3 archivos auxiliares en el workspace."""
+        count = 0
+        for p in sorted(self._ws.glob("bloque_*.md")):
+            content = p.read_text(encoding="utf-8", errors="ignore")
+            if content.startswith("RESUMEN:"):
+                block_id = p.stem
+                aux_dir = self._ws / "_responses"
+                has_aux = (
+                    (aux_dir / f"{block_id}_nombre.txt").exists()
+                    and (aux_dir / f"{block_id}_decisiones.txt").exists()
+                    and (aux_dir / f"{block_id}_temas.txt").exists()
+                )
+                if has_aux:
+                    count += 1
+        return count
 
 
 if __name__ == "__main__":
