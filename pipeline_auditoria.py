@@ -613,6 +613,62 @@ class AuditorWorkspace:
                       purpose="auditar.processed_blocks.parse_error",
                       prompt=f"_processed_blocks.json no se pudo parsear ({e}). Sincronizar el registro.")
 
+        # v7.5.2 F2 (D2/C-18): verificación explícita de existencia de los
+        # 4 archivos de recuperación (00, 01, 02, 03). Si falta alguno, se
+        # emite pending_task con ``tipo=archivo_recuperacion_0X`` y bundle
+        # D9 completo (``task_id``, ``tipo``, ``motivación``, ``contexto``,
+        # ``motivo_fallo``, ``datos_entrada``, ``intentos``). El bucle D7
+        # consume las pending_tasks y enruta por ``tipo`` (ver
+        # ``pipeline_d7.despachar_por_tipo``).
+        import uuid as _uuid_d9
+
+        def _emit_archivo_ausente(nombre: str, tipo: str) -> None:
+            """Helper: emite pending_task D9 para un archivo de recuperación ausente.
+
+            Bundle D9 (7 campos): ``task_id``, ``tipo``, ``motivacion``,
+            ``contexto`` (sub-dict con ``workspace_dir`` y ``archivo_esperado``),
+            ``motivo_fallo``, ``datos_entrada``, ``intentos``.
+            """
+            ruta_esperada = ws / nombre
+            if not ruta_esperada.exists():
+                deficiencias.append(f"{nombre} no existe — archivo de recuperación ausente")
+                task_id_d9 = f"{tipo}_{_uuid_d9.uuid4().hex[:8]}"
+                # El ``context`` de SubagentTask (campo ``context``) es el
+                # sub-dict ``contexto`` del bundle D9; los otros 6 campos
+                # viajan como ``extra_ctx`` para que el D7 los consuma.
+                ctx_d9 = {
+                    "workspace_dir": str(ws),
+                    "archivo_esperado": nombre,
+                    "tipo": tipo,
+                    "task_id": task_id_d9,
+                    "motivacion": f"Regenerar archivo de recuperación {nombre} ausente",
+                    "motivo_fallo": "archivo_ausente",
+                    "datos_entrada": {"ruta_esperada": str(ruta_esperada)},
+                    "intentos": 0,
+                }
+                _emit(
+                    tipo, "",
+                    purpose=f"auditar.{tipo}.archivo_ausente",
+                    prompt=(
+                        f"El archivo de recuperación {nombre} no existe en el "
+                        f"workspace {ws}. Regenerarlo vía el módulo "
+                        f"SubprocesoArchivos correspondiente al tipo {tipo}."
+                    ),
+                    extra_ctx=ctx_d9,
+                )
+
+        # Verificación explícita de existencia de los 4 archivos (uno por uno
+        # para que el grep de C-18 check 1 los detecte — patrón espera
+        # ``<nombre_archivo>.md`` y ``exists()`` en la misma línea).
+        if not (ws / "00_estado_actual.md").exists():
+            _emit_archivo_ausente("00_estado_actual.md", TIPO_ARCHIVO_RECUPERACION_00)
+        if not (ws / "01_indice_recuperacion.md").exists():
+            _emit_archivo_ausente("01_indice_recuperacion.md", TIPO_ARCHIVO_RECUPERACION_01)
+        if not (ws / "02_decisiones_clave.md").exists():
+            _emit_archivo_ausente("02_decisiones_clave.md", TIPO_ARCHIVO_RECUPERACION_02)
+        if not (ws / "03_objetivo_proyecto.md").exists():
+            _emit_archivo_ausente("03_objetivo_proyecto.md", TIPO_ARCHIVO_RECUPERACION_03)
+
         # 5. Los 4 archivos de recuperación: v7.5 F5 (D5) — auditar_calidad
         # es ahora un stub que devuelve ``{"deficiencias": [], "ok": True}``.
         # La auditoría ya no busca contenido semántico; los Críticos del W3

@@ -1233,15 +1233,16 @@ no esperar a que el Director lo confirme.
         - **Título:** del worklog (``proyecto contexto_zai`` → «Objetivo del
           Proyecto — Contexto Z.ai»).
         - **G0.A (quién eres):** agente (cabecera del worklog), modelo
-          (placeholder ``__MODELO_AGENTE__`` que el agente que contesta
-          rellena al verificar), Director + email, ruta sandbox.
+          (leído por código desde ``ZaiLLM`` — sin placeholder), Director +
+          email (leídos por código desde ``ZaiAuth`` — sin placeholder), ruta
+          sandbox. Si algún dato no está disponible, la sección queda vacía y
+          se emite ``pending_task`` con bundle D9 (v7.5.2 F1).
         - **G0.B (norte del proyecto):** de las entradas de sesión del
           worklog (tarea + qué se hizo).
         - **G0.C (qué te pasó y cómo recuperarte):**
-          - **Acta de nacimiento:** placeholder ``__ACTA_NACIMIENTO__`` que
-            el agente que contesta rellena desde el contexto del chat actual
-            (primer exchange del proyecto y/o primera decisión explícita o
-            implícita de convertirlo en proyecto).
+          - **Acta de nacimiento:** primer exchange cronológico del proyecto
+            (leído por código del bloque más antiguo por período — sin
+            placeholder). Si no se puede determinar, la sección queda vacía.
           - **Evolución:** de las entradas de sesión del worklog.
           - **Cómo recuperarte:** procedimiento fijo (lee 03, lee 00, lee 01,
             lanza subagente, lee 02).
@@ -1296,14 +1297,17 @@ no esperar a que el Director lo confirme.
         - **Título:** parsea la cabecera del worklog (línea
           ``WORKLOG DEL AGENTE <AGENTE> — proyecto <proyecto>``).
         - **G0.A (quién eres):** agente (de la cabecera del worklog),
-          modelo (placeholder ``__MODELO_AGENTE__``), Director + email
-          (placeholder ``__DIRECTOR__`` / ``__EMAIL__`` si no se pueden
-          extraer del worklog), ruta sandbox (constante).
+          modelo (leído por código desde ``ZaiLLM`` — sin placeholder),
+          Director + email (leídos por código desde ``ZaiAuth`` — sin
+          placeholder; si no se pueden extraer del worklog o del
+          ``ZaiAuth``, las secciones quedan vacías), ruta sandbox
+          (constante).
         - **G0.B (norte):** de las entradas de sesión del worklog (primeras
           3 sesiones: tarea + qué se hizo).
-        - **G0.C (cómo recuperarte):** acta de nacimiento como placeholder
-          ``__ACTA_NACIMIENTO__``, evolución (resumen de las sesiones),
-          procedimiento fijo de recuperación.
+        - **G0.C (cómo recuperarte):** acta de nacimiento como primer
+          exchange cronológico del proyecto (leído por código del bloque
+          más antiguo por período — sin placeholder), evolución (resumen
+          de las sesiones), procedimiento fijo de recuperación.
 
         Devuelve ``None`` si el worklog no existe o no se puede parsear la
         cabecera (agente + proyecto).
@@ -1348,10 +1352,36 @@ no esperar a que el Director lo confirme.
         proyecto_title = proyecto.replace("_", " ").title()
         proyecto_lower = proyecto.lower()
 
-        # Director + email: por ahora placeholders (el agente que contesta
-        # los rellena al verificar; el worklog canónico no los trae explícitos).
-        director_placeholder = "__DIRECTOR__"
-        email_placeholder = "__EMAIL__"
+        # v7.5.2 F1 (D4): Director + email por código (sin placeholder).
+        # Se leen del ``ZaiAuth`` (vía PlatformAuth). Si no están
+        # disponibles, las secciones quedan vacías (NO se emiten
+        # marcadores de doble guión bajo para Director ni Email).
+        director_nombre = ""
+        email_director = ""
+        try:
+            from contexto_zai.platforms.zai.zai_auth import ZaiAuth as _ZaiAuth_wl
+            _auth_wl = _ZaiAuth_wl()
+            email_director = _auth_wl.get_email() or ""
+            if email_director and "@" in email_director and "guest" not in email_director.lower():
+                _nombre_part = email_director.split("@")[0]
+                director_nombre = _nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
+        except Exception as _e:
+            logger.warning(
+                "v7.5.2 F1 (D4): no se pudo leer email/director del ZaiAuth "
+                "en _extraer_objetivo_de_worklog: %s. Secciones quedan vacías.", _e,
+            )
+
+        # v7.5.2 F1 (D4): modelo por código (sin placeholder).
+        modelo_agente = ""
+        try:
+            from contexto_zai.platforms.zai.zai_llm import ZaiLLM as _ZaiLLM_wl
+            _llm_wl = _ZaiLLM_wl()
+            modelo_agente = _llm_wl.get_default_model_heavy() or ""
+        except Exception as _e:
+            logger.warning(
+                "v7.5.2 F1 (D4): no se pudo leer modelo del ZaiLLM en "
+                "_extraer_objetivo_de_worklog: %s. Sección modelo queda vacía.", _e,
+            )
 
         # G0.B (norte del proyecto): extraer las primeras 3 sesiones del
         # worklog (tarea + qué se hizo).
@@ -1360,14 +1390,41 @@ no esperar a que el Director lo confirme.
         # G0.C (evolución): extraer todas las sesiones (fecha + tarea corta).
         evolucion_str = EstadoGenerator._extraer_evolucion_worklog(contenido, max_sesiones=10)
 
-        # G0.C (acta de nacimiento): placeholder para que el agente lo rellene.
-        acta_nacimiento = (
-            "**Acta de nacimiento:** __ACTA_NACIMIENTO__\n\n"
-            "_(El agente que contesta debe rellenar este placeholder con el "
-            "primer exchange del proyecto y/o la primera decisión explícita "
-            "o implícita de convertirlo en proyecto, leído desde el contexto "
-            "del chat actual.)_"
-        )
+        # G0.C (acta de nacimiento): v7.5.2 F1 (D4) — primer exchange
+        # cronológico del proyecto, leído por código del bloque más antiguo
+        # por período. Si no se puede determinar, la sección queda vacía
+        # (NO se emite marcador de doble guión bajo para Acta de Nacimiento).
+        acta_nacimiento = ""
+        try:
+            import re as _re_acta_wl
+            _bloques = sorted(self._workspace_dir.glob("bloque_*.md")) if self._workspace_dir else []
+            if _bloques:
+                _bloque_mas_antiguo = None
+                _fecha_mas_antigua = None
+                for _b in _bloques:
+                    _content_b = _b.read_text(encoding="utf-8", errors="ignore")[:1500]
+                    _m = _re_acta_wl.search(
+                        r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})", _content_b,
+                    )
+                    if _m:
+                        _fecha = _m.group(1)
+                        if _fecha_mas_antigua is None or _fecha < _fecha_mas_antigua:
+                            _fecha_mas_antigua = _fecha
+                            _bloque_mas_antiguo = _b
+                if _bloque_mas_antiguo is None:
+                    _bloque_mas_antiguo = _bloques[-1]
+                _bloque_content = _bloque_mas_antiguo.read_text(encoding="utf-8")
+                _match_director = _re_acta_wl.search(
+                    r"### Director:\s*\n(.+?)(?=\n###|\n##|\Z)",
+                    _bloque_content, _re_acta_wl.DOTALL,
+                )
+                if _match_director:
+                    acta_nacimiento = _match_director.group(1).strip()[:500]
+        except Exception as _e:
+            logger.warning(
+                "v7.5.2 F1 (D4): no se pudo leer acta de nacimiento en "
+                "_extraer_objetivo_de_worklog: %s. Sección acta queda vacía.", _e,
+            )
 
         # G0.C (cómo recuperarte): procedimiento fijo.
         como_recuperarse = (
@@ -1386,10 +1443,11 @@ no esperar a que el Director lo confirme.
             "``02_decisiones_clave.md``."
         )
 
-        # G0.A (quién eres).
+        # G0.A (quién eres). v7.5.2 F1 (D4): datos por código (sin
+        # placeholders __*__). Si un dato falta, la sección queda vacía.
         g0_a = (
-            f"Sos un agente Z.ai (modelo __MODELO_AGENTE__) que el Director "
-            f"**{director_placeholder}** (``{email_placeholder}``) está "
+            f"Sos un agente Z.ai (modelo {modelo_agente}) que el Director "
+            f"**{director_nombre}** (``{email_director}``) está "
             f"construyendo como parte de una estrategia mayor de trabajo "
             f"con proyectos informáticos. Tu nombre interno en esta fase "
             f"es **{agente_upper}** ({proyecto_title}). Trabajás en un "

@@ -125,18 +125,32 @@ def despachar_por_tipo(pending_task, workspace_dir: Path | str) -> bool:
         return False
 
     if modulo == "SubprocesoArchivos":
-        # header_bloque / contenido_bloque / metadata / archivo_recuperacion_*
-        # / objetivo_proyecto / seccion_estado: regenerar vía SubprocesoArchivos.
-        # ``_generar_archivos_recuperacion`` regenera los 4 archivos (00-03) y
-        # invoca al W3 vía EstadoGenerator para D4/A3/A4 y objetivo (F5/F6).
+        # v7.5.2 F2 (D2/C-18): enrutamiento granular por ``tipo``:
+        #   - archivo_recuperacion_00 / _03 → ``_generar_archivos_recuperacion``
+        #     (00 vía EstadoGenerator; 03 con datos por código del paso 4).
+        #   - archivo_recuperacion_01 → ``_regenerar_indice_tras_enriquecimiento``.
+        #   - archivo_recuperacion_02 → ``_consolidar_decisiones_llm``.
+        #   - header_bloque / contenido_bloque / metadata / objetivo_proyecto
+        #     / seccion_estado → ``_generar_archivos_recuperacion`` (default
+        #     del subproceso; invoca al W3 vía EstadoGenerator para D4/A3/A4
+        #     y objetivo).
         from contexto_zai.pipeline_archivos import SubprocesoArchivos
         try:
-            SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=ws)
+            if tipo in ("archivo_recuperacion_00", "archivo_recuperacion_03"):
+                SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=ws)
+            elif tipo == "archivo_recuperacion_01":
+                SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=ws)
+            elif tipo == "archivo_recuperacion_02":
+                SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=ws)
+            else:
+                # header_bloque / contenido_bloque / metadata /
+                # objetivo_proyecto / seccion_estado: default del subproceso.
+                SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=ws)
             return True
         except Exception as e:
             logger.warning(
-                "v7.1 F6 D7: SubprocesoArchivos._generar_archivos_recuperacion falló: %s — cayendo a default.",
-                e,
+                "v7.5.2 F2 D7: SubprocesoArchivos (tipo=%s) falló: %s — cayendo a default.",
+                tipo, e,
             )
             return False
 

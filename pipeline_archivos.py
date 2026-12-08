@@ -72,8 +72,10 @@ class SubprocesoArchivos:
         1. ``EstadoGenerator.generate()`` → ``00_estado_actual.md``.
         2. ``DecisionesGenerator.generate()`` → ``02_decisiones_clave.md``.
         3. ``IndiceGenerator.generate()`` → ``01_indice_recuperacion.md``.
-        4. ``PlaceholderReplacer.reemplazar()`` → ``03_objetivo_proyecto.md``
-           (solo si no existe; si existe, solo reemplaza placeholders).
+        4. ``03_objetivo_proyecto.md`` (solo si no existe; v7.5.2 F1 rellena
+           los datos por código — modelo, Director, email, acta — sin
+           placeholders ``__*__``; si un dato falta, la sección queda
+           vacía y se emite ``pending_task`` con bundle D9).
 
         Cada paso es independiente y se puede verificar por separado.
 
@@ -211,18 +213,97 @@ class SubprocesoArchivos:
             logger.warning("v7.0 F5 (D1-A5) paso 3 falló: %s", e)
 
         # ============ PASO 4: 03_objetivo_proyecto.md ============
-        # Si no existe, crear con plantilla base. Si existe, solo reemplazar
-        # placeholders. NO se sobrescribe si ya existe (criterio spec v6.20).
+        # v7.5.2 F1 (D4/C-17): si no existe, crear con plantilla base
+        # rellenando los datos por código (modelo, director, email, acta).
+        # NO se usan placeholders __*__ — si un dato no está disponible,
+        # la sección queda vacía y se emite pending_task con bundle D9.
+        # NO se sobrescribe si ya existe (criterio spec v6.20).
         try:
             objetivo_path = ws / "03_objetivo_proyecto.md"
             genero_03 = not objetivo_path.exists()
             if genero_03:
-                # Crear con plantilla base con placeholders.
+                # Rellenar datos por código (v7.5.2 F1).
+                # MODELO_AGENTE: leer del ZaiLLM.
+                modelo_agente = ""
+                try:
+                    from contexto_zai.platforms.zai.zai_llm import ZaiLLM as _ZaiLLM
+                    _llm_inst = _ZaiLLM()
+                    modelo_agente = _llm_inst.get_default_model_heavy() or ""
+                except Exception as _e:
+                    logger.warning(
+                        "v7.5.2 F1 (D4): no se pudo leer modelo del ZaiLLM: %s. "
+                        "Sección G0.A modelo queda vacía + pending_task D9.", _e,
+                    )
+
+                # EMAIL y DIRECTOR: leer via PlatformAuth/ZaiAuth.
+                email_director = ""
+                director_nombre = ""
+                try:
+                    from contexto_zai.platforms.zai.zai_auth import ZaiAuth as _ZaiAuth
+                    _auth = _ZaiAuth()
+                    email_director = _auth.get_email() or ""
+                    if email_director and "@" in email_director and "guest" not in email_director.lower():
+                        _nombre_part = email_director.split("@")[0]
+                        director_nombre = _nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
+                except Exception as _e:
+                    logger.warning(
+                        "v7.5.2 F1 (D4): no se pudo leer email/director del ZaiAuth: %s. "
+                        "Secciones G0.A Director/Email quedan vacías + pending_task D9.", _e,
+                    )
+
+                # ACTA_NACIMIENTO: primer exchange cronológico del
+                # proyecto, leído del bloque más antiguo por período.
+                # Si no se puede determinar, sección queda vacía.
+                acta_nacimiento = ""
+                try:
+                    import re as _re_acta
+                    _bloques = sorted(ws.glob("bloque_*.md"))
+                    if _bloques:
+                        _bloque_mas_antiguo = None
+                        _fecha_mas_antigua = None
+                        for _b in _bloques:
+                            _content_b = _b.read_text(encoding="utf-8", errors="ignore")[:1500]
+                            _m = _re_acta.search(
+                                r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})",
+                                _content_b,
+                            )
+                            if _m:
+                                _fecha = _m.group(1)
+                                if _fecha_mas_antigua is None or _fecha < _fecha_mas_antigua:
+                                    _fecha_mas_antigua = _fecha
+                                    _bloque_mas_antiguo = _b
+                        if _bloque_mas_antiguo is None:
+                            _bloque_mas_antiguo = _bloques[-1]
+                        _bloque_content = _bloque_mas_antiguo.read_text(encoding="utf-8")
+                        _match_director = _re_acta.search(
+                            r"### Director:\s*\n(.+?)(?=\n###|\n##|\Z)",
+                            _bloque_content,
+                            _re_acta.DOTALL,
+                        )
+                        if _match_director:
+                            acta_nacimiento = _match_director.group(1).strip()[:500]
+                except Exception as _e:
+                    logger.warning(
+                        "v7.5.2 F1 (D4): no se pudo leer acta de nacimiento: %s. "
+                        "Sección G0.C acta queda vacía + pending_task D9.", _e,
+                    )
+
+                # Plantilla con datos reales (NO placeholders __*__):
+                # si algún dato falta, la sección queda vacía y se emite
+                # pending_task con bundle D9.
+                _campo_faltante = ""
+                if not modelo_agente:
+                    _campo_faltante = "modelo_agente"
+                elif not director_nombre:
+                    _campo_faltante = "director_nombre"
+                elif not email_director:
+                    _campo_faltante = "email_director"
+
                 plantilla = (
                     "# Objetivo del Proyecto — Contexto Zai\n\n"
                     "## G0.A — Quién eres\n\n"
-                    "Sos un agente Z.ai (modelo __MODELO_AGENTE__) que "
-                    "**__DIRECTOR__** está construyendo como parte de una "
+                    f"Sos un agente Z.ai (modelo {modelo_agente}) que "
+                    f"**{director_nombre}** está construyendo como parte de una "
                     "estrategia mayor de trabajo con proyectos informáticos. Tu nombre "
                     "interno en esta fase es **CZAI** (Contexto Zai). Trabajás en un "
                     "sandbox de Z.ai en la ruta ``/home/z/my-project/`` "
@@ -230,15 +311,23 @@ class SubprocesoArchivos:
                     "## G0.B — Norte del proyecto\n\n"
                     "\n\n"
                     "## G0.C — Acta de nacimiento\n\n"
-                    "__ACTA_NACIMIENTO__\n"
+                    f"{acta_nacimiento}\n"
                 )
                 objetivo_path.write_text(plantilla, encoding="utf-8")
                 archivos_generados.append("03_objetivo_proyecto.md")
-                logger.info("v7.0 F5 (D1-A5) paso 4: 03_objetivo_proyecto.md creado con plantilla")
-            # Reemplazar placeholders (siempre, tanto si se creó como si ya existía).
-            SubprocesoArchivos._reemplazar_placeholders_objetivo(workspace_dir=ws)
+                logger.info("v7.5.2 F1 (D4): 03_objetivo_proyecto.md creado con datos por código (sin placeholders)")
+
+                # Si algún dato faltó, emitir pending_task con bundle D9
+                # para que el D7 regenere el archivo cuando los datos estén
+                # disponibles. La sección queda vacía (NO con marcador __*__).
+                if _campo_faltante:
+                    SubprocesoArchivos._emit_pending_task_archivo_03(
+                        workspace_dir=ws,
+                        motivo_fallo=f"dato_no_disponible:{_campo_faltante}",
+                        campo_faltante=_campo_faltante,
+                    )
         except Exception as e:
-            logger.warning("v7.0 F5 (D1-A5) paso 4 falló: %s", e)
+            logger.warning("v7.5.2 F1 (D4) paso 4 falló: %s", e)
 
         return {
             "success": len(archivos_generados) > 0,
@@ -424,16 +513,11 @@ class SubprocesoArchivos:
         except Exception as e:
             logger.warning("v7.0 F5 (D11): _regenerar_sintesis_contexto falló: %s", e)
 
-        # v7.0 F5 (D4): reemplazar placeholders del 03_objetivo_proyecto.md
-        # (MODELO_AGENTE, DIRECTOR, EMAIL, ACTA_NACIMIENTO). Antes de v7.0,
-        # estos placeholders quedaban literales porque nadie implementó la
-        # lógica de reemplazo (aunque el comentario del código decía que el
-        # agente que responde debía rellenarlos).
-        try:
-            SubprocesoArchivos._reemplazar_placeholders_objetivo(workspace_dir=ws)
-            logger.info("v7.0 F5 (D4): placeholders del objetivo reemplazados")
-        except Exception as e:
-            logger.warning("v7.0 F5 (D4): _reemplazar_placeholders_objetivo falló: %s", e)
+        # v7.5.2 F1 (D4): eliminada la llamada al reemplazador de
+        # placeholders (método y módulo retirados en F1). Los datos
+        # del 03_objetivo_proyecto.md se rellenan por código en el paso 4 de
+        # ``_generar_archivos_recuperacion`` (sin marcadores __*__). Si un
+        # dato falta, la sección queda vacía + pending_task D9.
 
         # Status final: done.
         _actualizar_estado_daemon(
@@ -887,121 +971,56 @@ class SubprocesoArchivos:
         return False
 
     @staticmethod
-    def _reemplazar_placeholders_objetivo(workspace_dir: Path | str) -> bool:
-        """v7.0 F5 (D4): reemplaza los placeholders del ``03_objetivo_proyecto.md``
-        por sus valores reales.
+    def _emit_pending_task_archivo_03(
+        workspace_dir: Path | str,
+        motivo_fallo: str,
+        campo_faltante: str = "",
+    ) -> None:
+        """v7.5.2 F1 (D4): emite una pending_task con bundle D9 cuando un dato
+        del ``03_objetivo_proyecto.md`` no está disponible.
 
-        Placeholders a reemplazar:
-        - ``__MODELO_AGENTE__``: modelo del agente CZAI (ej: "glm-4-plus").
-          Se lee del ``ZaiLLM`` default.
-        - ``__DIRECTOR__``: nombre del Director. Se asume "Juan Carlos" por
-          el JWT del CredentialManager (no es perfectamente derivable sin
-          decodificar el JWT, que requiere el payload). Para no romper el
-          archivo si el JWT no está, se deja como "Director".
-        - ``__EMAIL__``: email del Director del CredentialManager.
-        - ``__ACTA_NACIMIENTO__``: primer intercambio del chat cronológico
-          (primer mensaje del Director que dio origen al proyecto). Se lee
-          del primer bloque (bloque_01.md o el más antiguo) si tiene RESUMEN.
-
-        Antes de v7.0, estos placeholders quedaban literales porque el
-        comentario del código decía "el agente que responde debe rellenarlos"
-        pero nadie implementó la lógica.
-
-        Args:
-            workspace_dir: Directorio del workspace.
-
-        Returns:
-            True si se reemplazó algún placeholder, False si no.
+        El bundle D9 incluye los 7 campos conciliados:
+        ``task_id``, ``tipo``, ``motivacion``, ``contexto``, ``motivo_fallo``,
+        ``datos_entrada``, ``intentos``. La pending_task se persiste en
+        ``_pending_tasks.json`` para que el bucle D7 la consuma.
         """
-        import json as _json
+        import json as _json_d9
+        import uuid as _uuid_d9
         ws = Path(workspace_dir)
-        objetivo_path = ws / "03_objetivo_proyecto.md"
-        if not objetivo_path.exists():
-            return False
-
-        content = objetivo_path.read_text(encoding="utf-8")
-        original_content = content
-
-        # __MODELO_AGENTE__: leer del ZaiLLM. Sin fallback hardcoded: si
-        # ZaiLLM no se puede construir, devolvemos error (no placeholder).
+        task_id = f"archivo_recuperacion_03_{_uuid_d9.uuid4().hex[:8]}"
+        bundle = {
+            "task_id": task_id,
+            "tipo": "archivo_recuperacion_03",
+            "motivacion": (
+                "Regenerar archivo 03_objetivo_proyecto.md cuando el dato "
+                f"faltante ({campo_faltante}) esté disponible."
+            ),
+            "contexto": {
+                "workspace_dir": str(ws),
+                "archivo_esperado": "03_objetivo_proyecto.md",
+            },
+            "motivo_fallo": motivo_fallo,
+            "datos_entrada": {"campo": campo_faltante},
+            "intentos": 0,
+        }
+        # Persistir en _pending_tasks.json (formato compatible con el D7).
+        pending_path = ws / "_pending_tasks.json"
         try:
-            from contexto_zai.platforms.zai.zai_llm import ZaiLLM
-            llm = ZaiLLM()
-            modelo_agente = llm.get_default_model_heavy()
+            existing = {"tasks": []}
+            if pending_path.exists():
+                existing = _json_d9.loads(pending_path.read_text(encoding="utf-8"))
+            existing.setdefault("tasks", []).append(bundle)
+            pending_path.write_text(
+                _json_d9.dumps(existing, indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8",
+            )
+            logger.info(
+                "v7.5.2 F1 (D4): pending_task emitida task_id=%s motivo_fallo=%s",
+                task_id, motivo_fallo,
+            )
         except Exception as e:
             logger.warning(
-                "v7.0 F5 (D4): no se pudo leer modelo del ZaiLLM: %s. "
-                "Placeholder __MODELO_AGENTE__ no se reemplazará.", e,
+                "v7.5.2 F1 (D4): no se pudo persistir pending_task %s: %s",
+                task_id, e,
             )
-            modelo_agente = None  # No reemplazar si no hay fuente real.
-        if modelo_agente:
-            content = content.replace("__MODELO_AGENTE__", modelo_agente)
 
-        # __EMAIL__ y __DIRECTOR__: leer via PlatformAuth (abstracción v7.0 F2).
-        # Antes de v7.0, importaba directo ``CredentialManager``. Ahora usa
-        # la interfaz abstracta ``PlatformAuth`` implementada por ``ZaiAuth``.
-        try:
-            from contexto_zai.platforms.zai.zai_auth import ZaiAuth
-            auth = ZaiAuth()
-            email = auth.get_email() or ""
-            # Nombre del Director derivado del email (parte antes del @).
-            if email and "@" in email and "guest" not in email.lower():
-                nombre_part = email.split("@")[0]
-                # Capitalizar y reemplazar puntos/guiones por espacios.
-                director = nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
-            else:
-                director = "el Director"
-        except Exception:
-            email = ""
-            director = "el Director"
-        content = content.replace("__DIRECTOR__", director)
-        content = content.replace("__EMAIL__", email)
-
-        # __ACTA_NACIMIENTO__: primer exchange cronológico del proyecto.
-        # El workspace usa orden descendente (bloque_01 = más reciente,
-        # bloque_NN más alto = más antiguo). El primer exchange cronológico
-        # está en el bloque más antiguo.
-        # Si los bloques están en orden ascendente (caso contrario), el
-        # primer exchange estaría en bloque_01. Heurística: leer el período
-        # de cada bloque y elegir el de fecha más antigua.
-        acta_nacimiento = "(Acta de nacimiento no disponible — ver worklog.md)"
-        try:
-            import re as _re_acta
-            bloques = sorted(ws.glob("bloque_*.md"))
-            if bloques:
-                # Determinar el bloque más antiguo por período.
-                bloque_mas_antiguo = None
-                fecha_mas_antigua = None
-                for b in bloques:
-                    content_b = b.read_text(encoding="utf-8", errors="ignore")[:1500]
-                    m = _re_acta.search(
-                        r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})",
-                        content_b,
-                    )
-                    if m:
-                        fecha = m.group(1)
-                        if fecha_mas_antigua is None or fecha < fecha_mas_antigua:
-                            fecha_mas_antigua = fecha
-                            bloque_mas_antiguo = b
-                # Si no encontramos períodos, fallback al último bloque por nombre
-                # (asumiendo orden descendente).
-                if bloque_mas_antiguo is None:
-                    bloque_mas_antiguo = bloques[-1]
-                bloque_content = bloque_mas_antiguo.read_text(encoding="utf-8")
-                # Buscar el primer "### Director:" en el bloque.
-                match_director = _re_acta.search(
-                    r"### Director:\s*\n(.+?)(?=\n###|\n##|\Z)",
-                    bloque_content,
-                    _re_acta.DOTALL,
-                )
-                if match_director:
-                    acta_nacimiento = match_director.group(1).strip()[:500]
-        except Exception:
-            pass
-        content = content.replace("__ACTA_NACIMIENTO__", acta_nacimiento)
-
-        if content != original_content:
-            objetivo_path.write_text(content, encoding="utf-8")
-            logger.info("v7.0 F5 (D4): placeholders reemplazados en 03_objetivo_proyecto.md")
-            return True
-        return False

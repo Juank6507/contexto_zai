@@ -69,7 +69,7 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.5.1"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "7.5.2"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
@@ -79,12 +79,20 @@ $ArchivosRequeridos = @(
     "Documentos/spec_recuperacion_contexto_v7.1.md",
     "Documentos/spec_recuperacion_contexto_v7.1.1.md",
     "Documentos/plan_refactorizacion_v7.1.1.md",
+    "Documentos/plan_refactorizacion_v7.5.2.md",
+    "Documentos/spec_recuperacion_contexto_v7.5.2.md",
     "pipeline_auditoria.py",
     "pipeline_w3.py",
     "pipeline_d7.py",
     "pipeline_archivos.py",
+    "pipeline.py",
     "models.py",
     "generation/estado_generator.py",
+    "mini-services/pipeline-daemon/index.py",
+    "tests/test_sin_placeholders_v752.py",
+    "tests/test_auditoria_detecta_archivos_ausentes_v752.py",
+    "tests/test_subproceso_archivos_condicional_v752.py",
+    "tests/test_daemon_persiste_opciones_caso4_v752.py",
     "worklog.md",
     "update_czai.ps1",
     "MANIFIESTO_ENTREGA.txt",
@@ -99,19 +107,36 @@ $SentenciasPrueba = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.platforms.zai.zai_llm import ZaiLLM; llm = ZaiLLM(); assert llm.get_default_model_heavy() == 'glm-4-plus'; print('OK B5')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.recogedor_respuestas import RecogedorRespuestas; import inspect; src = inspect.getsource(RecogedorRespuestas.limpiar); assert '_AUXILIAR_SUFFIXES' in src; print('OK D2')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.integrador_respuestas import IntegradorRespuestas; assert hasattr(IntegradorRespuestas, '_integrar_enriquecer_bloque'); print('OK D1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_archivos import SubprocesoArchivos; assert hasattr(SubprocesoArchivos, '_reemplazar_placeholders_objetivo'); print('OK D4')`"",
     "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_archivos import SubprocesoArchivos; src = inspect.getsource(SubprocesoArchivos._generar_archivos_recuperacion); assert 'urlopen' not in src; assert 'EstadoGenerator' in src; print('OK A5')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import SubagentTask; f = set((SubagentTask.model_fields if hasattr(SubagentTask, 'model_fields') else SubagentTask.__fields__).keys()); assert 'tipo' in f; print('OK v7.1.3 AUD.3')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, PROMPT_D4_RESTRICCIONES, PROMPT_A3_ERRORES, PROMPT_A4_INSTRUCCIONES; assert CicloW3.ejecutar_subagente_generacion; assert CicloW3._validar_objetivo_critico; assert CicloW3._validar_d4_critico; assert CicloW3._validar_a3_critico; assert CicloW3._validar_a4_critico; print('OK v7.1.1 F5.3/F6.2')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; assert callable(despachar_por_tipo); print('OK v7.1.1 AUD.4')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; assert AuditorWorkspace.auditar_completitud; print('OK v7.1.1 AUD.1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_auditoria import AuditorWorkspace; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert '_pending_tasks.json' in src; assert 'updated_at' in src; print('OK v7.1.1 B2/B7')`""
+    "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_auditoria import AuditorWorkspace; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert '_pending_tasks.json' in src; assert 'updated_at' in src; print('OK v7.1.1 B2/B7')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import os, sys; assert not os.path.isfile('contexto_zai/generation/placeholder_replacer.py'); print('OK C-17 check 1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') if 'tests' not in str(p) and any(t in p.read_text(encoding='utf-8',errors='ignore') for t in ('_reemplazar_placeholders_objetivo','placeholder_replacer','PlaceholderReplacer'))); assert n==0, n; print('OK C-17 check 2')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') for m in ('__MODELO_AGENTE__','__DIRECTOR__','__EMAIL__','__ACTA_NACIMIENTO__') if m in p.read_text(encoding='utf-8',errors='ignore')); assert n==0, n; print('OK C-17 check 3')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') if 'pendiente_enriquecer_w3' in p.read_text(encoding='utf-8',errors='ignore')); assert n==0, n; print('OK C-17 check 4')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/pipeline_auditoria.py').read_text(encoding='utf-8'); n=sum(1 for f in ('00_estado_actual.md','01_indice_recuperacion.md','02_decisiones_clave.md','03_objetivo_proyecto.md') if f in src and 'exists()' in src); assert n>=4, n; print('OK C-18 check 1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/pipeline_d7.py').read_text(encoding='utf-8'); assert 'SubprocesoArchivos._regenerar_indice_tras_enriquecimiento' in src and 'SubprocesoArchivos._consolidar_decisiones_llm' in src; print('OK C-18 check 3')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/pipeline.py').read_text(encoding='utf-8'); assert ('cronologico' in src) or ('intercambios_nuevos' in src) or ('bloque_01' in src and 'timestamp' in src); print('OK C-19 check 1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('contexto_zai/pipeline.py',encoding='utf-8').read(); t=ast.parse(src); found=any(isinstance(w,ast.Call) and isinstance(w.func,ast.Attribute) and w.func.attr=='_generar_archivos_recuperacion' for n in ast.walk(t) if isinstance(n,ast.If) for w in ast.walk(n)); assert found, 'AST If check'; print('OK C-19 check 2 AST')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'result = _pipeline_run(' in src or 'result = pipeline.run(' in src; print('OK C-20 check 1')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'waiting_for_agent' in src and 'workspace_exists_chat_id_differs' in src; print('OK C-20 check 2')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '/elegir-opcion-contexto' in src; print('OK C-20 check 3 (factor 6)')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/pipeline_d7.py').read_text(encoding='utf-8'); assert '_ciclo_w3' not in src; assert 'generar_informe_incompletitud' in src; print('OK C-11 + C-12')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/generation/estado_generator.py').read_text(encoding='utf-8'); assert '03_objetivo_proyecto.md' in src; print('OK C-14')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('contexto_zai/mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_VigilanteWorkspace' in src or 'class VigilanteWorkspace' in src; print('OK C-16')`""
 )
 $TestsE2E = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.generation.indice_generator import IndiceGenerator; import inspect; src = inspect.getsource(IndiceGenerator._find_tokens_for_tema); assert 'n/a' in src; print('OK D5')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import ThematicBlock, Exchange, Message, MessageRole; m1 = Message(seq=1, role=MessageRole.USER, timestamp=1788482830, content='x'); m2 = Message(seq=2, role=MessageRole.USER, timestamp=1788854700, content='y'); ex1 = Exchange(id=1, director_msg=m1, topic='t', start_timestamp=1788482830, end_timestamp=1788482900); ex2 = Exchange(id=2, director_msg=m2, topic='t', start_timestamp=1788854700, end_timestamp=1788854800); b = ThematicBlock(filename='b.md'); b.add_exchange(ex2); b.add_exchange(ex1); ps = b.period_str; assert '2026' in ps and '->' in ps; print('OK v7.1.1 F2.3:', ps)`"",
-    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('mini-services/pipeline-daemon/index.py',encoding='utf-8').read(); assert '/elegir-opcion-contexto' in src; assert '/pipeline-run' in src; print('OK v7.4 endpoints')`""
+    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('mini-services/pipeline-daemon/index.py',encoding='utf-8').read(); assert '/elegir-opcion-contexto' in src; assert '/pipeline-run' in src; print('OK v7.4 endpoints')`"",
+    "cd /d $RutaLocalProyecto && python -m pytest tests/test_sin_placeholders_v752.py -v",
+    "cd /d $RutaLocalProyecto && python -m pytest tests/test_auditoria_detecta_archivos_ausentes_v752.py -v",
+    "cd /d $RutaLocalProyecto && python -m pytest tests/test_subproceso_archivos_condicional_v752.py -v",
+    "cd /d $RutaLocalProyecto && python -m pytest tests/test_daemon_persiste_opciones_caso4_v752.py -v"
 )
 
 # (c) Condiciones previas (I.3.c): cada comando debe terminar en exit 0 para cumplir

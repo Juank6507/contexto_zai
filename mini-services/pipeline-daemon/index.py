@@ -272,12 +272,37 @@ class PipelineDaemonServer:
 
         Llama a ``SubprocesoArchivos._generar_archivos_recuperacion()`` que hace una sola llamada
         al LLM vía cascada con un prompt estructurado para los 4 archivos.
+
+        v7.5.2 F3 (D3/C-19): la invocación es CONDICIONAL — si la fuente
+        no es cronológica o no hay intercambios nuevos respecto al
+        ``bloque_01.md`` del workspace, no se invoca y se retorna
+        ``{"skipped": True, "motivo": "..."}`` (status 200, no error).
         """
         workspace_dir = body.get("workspace_dir", "")
         if not workspace_dir:
             return {"error": "faltan campos obligatorios: workspace_dir"}
         chat_id = body.get("chat_id", "")
+        fuente = body.get("fuente") or body.get("exchanges") or []
         try:
+            # v7.5.2 F3 (D3): aplicar guard condicional antes de invocar
+            # SubprocesoArchivos (cronológico + intercambios nuevos).
+            from contexto_zai.pipeline import (
+                _es_cronologico as _es_cron,
+                _hay_intercambios_nuevos as _hay_nuevos,
+            )
+            ws_path = Path(workspace_dir)
+            if not _es_cron(fuente):
+                return {
+                    "skipped": True,
+                    "motivo": "fuente_no_cronologica",
+                    "workspace_dir": workspace_dir,
+                }
+            if not _hay_nuevos(fuente, ws_path):
+                return {
+                    "skipped": True,
+                    "motivo": "sin_intercambios_nuevos",
+                    "workspace_dir": workspace_dir,
+                }
             # v7.0 modularización: ``_generar_archivos_recuperacion`` ahora
             # vive en ``SubprocesoArchivos`` (pipeline_archivos.py). Se
             # re-exporta como función módulo-nivel en ``pipeline.py``.
@@ -527,11 +552,54 @@ class PipelineDaemonServer:
             return {"error": f"_processed_blocks.json corrupto: {e}", "exists": True}
 
 
+def _persistir_opciones_caso4(opciones, workspace_dir) -> None:
+    """v7.5.2 F4 (D1/C-20): persiste las opciones del Caso 4 en ``_daemon_status.json``.
+
+    Cuando ``Orchestrator.activate()`` devuelve ``reason="workspace_exists_chat_id_differs"``
+    (Caso 4 — workspace existe + chat_id no coincide), el daemon persiste
+    las opciones para que el agente CZAI las lea del archivo (vía
+    ``GET /carencias`` o directamente), pregunte al Director y actúe como
+    intermediario vía ``POST /elegir-opcion-contexto`` (endpoint ya existente
+    — factor 6, NO se toca).
+
+    Args:
+        opciones: Lista de opciones (cualquier tipo serializable a JSON).
+        workspace_dir: Directorio del workspace donde vive ``_daemon_status.json``.
+    """
+    from datetime import datetime, timezone
+    payload = {
+        "status": "waiting_for_agent",
+        "motivo": "workspace_exists_chat_id_differs",
+        "opciones": list(opciones) if opciones else [],
+        "mensaje": (
+            "El workspace existe y el chat_id difiere. El Director debe elegir "
+            "una de las opciones vía POST /elegir-opcion-contexto."
+        ),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    path = Path(workspace_dir) / "_daemon_status.json"
+    try:
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        log.info(
+            "v7.5.2 F4 (D1): opciones del Caso 4 persistidas en %s (%d opciones, status=waiting_for_agent).",
+            path, len(payload["opciones"]),
+        )
+    except Exception as e:
+        log.warning("v7.5.2 F4 (D1): no se pudo persistir _daemon_status.json: %s", e)
+
+
 def main() -> int:
     """Entry point del daemon. v7.5 D6+D8: main() dispara pipeline (camino 1) + vigilante.
 
     D6: dos caminos. Camino 1 = pipeline (main lo dispara). Camino 2 = acceso del agente (HTTP).
     D8: el daemon es vigilante — escanea carencias periódicamente y notifica al agente.
+    v7.5.2 F4 (D1): si ``pipeline.run()`` devuelve Caso 4
+    (``reason="workspace_exists_chat_id_differs"``), persiste las opciones
+    en ``_daemon_status.json`` (``status="waiting_for_agent"``) para que el
+    agente las lea y actúe como intermediario con el Director.
     """
     server = PipelineDaemonServer(port=PORT, workspace_dir=WORKSPACE_DIR)
     server.start()
@@ -544,7 +612,7 @@ def main() -> int:
         try:
             from contexto_zai.pipeline import run as _pipeline_run
             log.info("v7.5 D6: main() disparando pipeline (camino 1)...")
-            _pipeline_run(
+            result = _pipeline_run(
                 chat_id=str(WORKSPACE_DIR.name),
                 jwt="",
                 reason="daemon_startup",
@@ -552,6 +620,13 @@ def main() -> int:
                 workspace_dir=WORKSPACE_DIR,
             )
             log.info("v7.5 D6: pipeline completado tras arranque del daemon.")
+            # v7.5.2 F4 (D1/C-20): si el pipeline devolvió Caso 4 con
+            # opciones, persistirlas en _daemon_status.json.
+            if result is not None:
+                _reason = getattr(result, "reason", "") or ""
+                _opciones = getattr(result, "opciones", None) or []
+                if _reason == "workspace_exists_chat_id_differs" and _opciones:
+                    _persistir_opciones_caso4(_opciones, WORKSPACE_DIR)
         except Exception as e:
             log.warning("v7.5 D6: pipeline startup falló (no bloqueante): %s", e)
 

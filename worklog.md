@@ -587,3 +587,70 @@ Al final de cada entrada, incluir siempre: `<!-- sesión: N -->`)
   - I.3.e: tras confirmar el push, re-clonar contexto_zai desde GitHub.
 
 <!-- sesión: 15 (cierre entrega) -->
+
+### 2026-12-07 — Sesión 20 — CZAI — v7.5.2 D1-D4 fixes quirúrgicos
+
+- **Tarea:** Implementar las 5 fases del plan v7.5.2 sobre el código en `/home/z/my-project/contexto_zai/` — 4 decisiones (D1-D4) que cierran 4 criterios (C-17..C-20).
+- **Qué se hizo:**
+  - **F1 (D4/C-17) — Eliminación de placeholders:**
+    - Eliminado `generation/placeholder_replacer.py` (127 líneas, archivo completo).
+    - Eliminado método `SubprocesoArchivos._reemplazar_placeholders_objetivo` de `pipeline_archivos.py` (~120 líneas).
+    - Eliminadas las 2 llamadas a `_reemplazar_placeholders_objetivo` (en `_generar_archivos_recuperacion` paso 4 y en `_collect_responses_and_finalize`).
+    - Reescrito paso 4 de `_generar_archivos_recuperacion`: ahora rellena los datos por código (modelo desde `ZaiLLM`, Director + email desde `ZaiAuth`, acta de nacimiento del bloque más antiguo por período). Si un dato falta, la sección queda vacía + `_emit_pending_task_archivo_03` con bundle D9.
+    - Limpiados docstrings y prompts en `generation/estado_generator.py` (líneas 1236, 1241, 1299-1305, 1353-1354, 1365, 1391) — eliminadas menciones a marcadores de doble guión bajo; los datos se rellenan por código.
+    - Limpiado docstring en `pipeline_w3.py` (líneas 498, 1841) — eliminada referencia al marcador w3 de pendiente de enriquecer.
+    - Retirado `tests/test_secciones_estado_regex_w3_v72.py` (legacy, esperaba marcadores w3 ya no emitidos).
+    - Creado `tests/test_sin_placeholders_v752.py` (4 tests, verifican C-17 checks 1-4).
+  - **F2 (D2/C-18) — Auditoría detecta archivos ausentes:**
+    - Añadido bloque en `pipeline_auditoria.py:auditar_workspace_completo` (antes de `auditar_calidad`) que verifica existencia explícita de los 4 archivos de recuperación (00, 01, 02, 03). Si falta alguno, emite pending_task con `tipo=archivo_recuperacion_0X` y bundle D9 completo (7 campos: `task_id`, `tipo`, `motivacion`, `contexto` con workspace_dir+archivo_esperado, `motivo_fallo="archivo_ausente"`, `datos_entrada`, `intentos=0`).
+    - Granulado enrutamiento en `pipeline_d7.py:despachar_por_tipo`: `archivo_recuperacion_00/03` → `_generar_archivos_recuperacion`; `archivo_recuperacion_01` → `_regenerar_indice_tras_enriquecimiento`; `archivo_recuperacion_02` → `_consolidar_decisiones_llm`.
+    - Creado `tests/test_auditoria_detecta_archivos_ausentes_v752.py` (5 tests: ausencia de cada archivo + enrutamiento granular).
+  - **F3 (D3/C-19) — SubprocesoArchivos condicional:**
+    - Implementadas funciones helper `_es_cronologico(fuente)` y `_hay_intercambios_nuevos(fuente, workspace_dir)` en `pipeline.py` (compara timestamp del exchange más reciente de la fuente contra el período del `bloque_01.md`).
+    - Añadido wrapper `_generar_archivos_recuperacion_condicional(fuente, workspace_dir)` que invoca `SubprocesoArchivos._generar_archivos_recuperacion` SOLO dentro de un `if _es_cronologico(fuente) and _hay_intercambios_nuevos(fuente, ws):` (verificación AST OK).
+    - Añadido guard en el endpoint `/generar-archivos` del daemon (`mini-services/pipeline-daemon/index.py:_handle_generar_archivos`): si la fuente no es cronológica o no hay intercambios nuevos, retorna `{"skipped": True, "motivo": "..."}` sin invocar SubprocesoArchivos.
+    - NO se tocó `pipeline_d7.despachar_por_tipo` (la condicionalidad NO aplica a D7 — despacha pending tasks explícitas).
+    - Creado `tests/test_subproceso_archivos_condicional_v752.py` (9 tests: helpers + escenarios condicional + AST).
+  - **F4 (D1/C-20) — Daemon persiste opciones del Caso 4:**
+    - Añadida función helper `_persistir_opciones_caso4(opciones, workspace_dir)` en `mini-services/pipeline-daemon/index.py` que escribe `_daemon_status.json` con `status="waiting_for_agent"`, `motivo="workspace_exists_chat_id_differs"`, `opciones=[...]`, `mensaje`, `updated_at` ISO8601.
+    - Modificado `main()`: captura el resultado de `_pipeline_run(...)` (antes se descartaba). Si `result.reason == "workspace_exists_chat_id_differs"` y `result.opciones` no es vacío, invoca `_persistir_opciones_caso4`.
+    - NO se tocó `/elegir-opcion-contexto`, `_read_carencias`, `_VigilanteWorkspace` (factor 6).
+    - Creado `tests/test_daemon_persiste_opciones_caso4_v752.py` (5 tests: persistencia + captura + factor 6 + vigilante).
+  - **F5 (Cierre + Gauntlet + empaquetado):**
+    - Verificados 16 checks C-17..C-20 + 6 verificaciones C-11..C-16 (todas OK).
+    - 7 archivos Python compilados con `py_compile` (OK).
+    - 4 tests `test_*_v752.py` ejecutados: 23 tests, todos PASSED.
+    - Actualizado `update_czai.ps1`: `$VersionEntrega = "7.5.2"`, `$ArchivosRequeridos` con 4 tests nuevos, `$SentenciasPrueba` con 16 sentencias C-17..C-20 + 6 C-11..C-16, `$TestsE2E` con 4 tests nuevos.
+    - Regenerado `MANIFIESTO_ENTREGA.txt` con 263 archivos y línea `VERSION: 7.5.2`.
+    - Empaquetado `.zip` en `/home/z/my-project/download/contexto_zai_v7.5.2.zip` (sin `.git`).
+- **Archivos modificados:**
+  - `pipeline_archivos.py` (F1: paso 4 reescrito + método eliminado + helper `_emit_pending_task_archivo_03` añadido).
+  - `generation/estado_generator.py` (F1: docstrings + código limpiados de placeholders).
+  - `pipeline_w3.py` (F1: docstring + prompt limpiados).
+  - `pipeline_auditoria.py` (F2: bloque de verificación de existencia + helper `_emit_archivo_ausente`).
+  - `pipeline_d7.py` (F2: enrutamiento granular en `despachar_por_tipo`).
+  - `pipeline.py` (F3: helpers `_es_cronologico`, `_hay_intercambios_nuevos`, `_generar_archivos_recuperacion_condicional`).
+  - `mini-services/pipeline-daemon/index.py` (F3: guard en `/generar-archivos`; F4: `_persistir_opciones_caso4` + captura en `main()`).
+  - `update_czai.ps1` (F5: versión + sentencias + tests).
+  - `MANIFIESTO_ENTREGA.txt` (F5: regenerado).
+  - `worklog.md` (F5: esta entrada).
+- **Archivos eliminados:**
+  - `generation/placeholder_replacer.py` (F1).
+  - `tests/test_secciones_estado_regex_w3_v72.py` (F1).
+- **Archivos nuevos:**
+  - `tests/test_sin_placeholders_v752.py` (F1).
+  - `tests/test_auditoria_detecta_archivos_ausentes_v752.py` (F2).
+  - `tests/test_subproceso_archivos_condicional_v752.py` (F3).
+  - `tests/test_daemon_persiste_opciones_caso4_v752.py` (F4).
+- **Verificación final (Gauntlet completo):**
+  - C-17 (5 checks): OK (archivo eliminado + 0 referencias + 0 marcadores + 0 pendiente_enriquecer_w3 + tests PASSED).
+  - C-18 (4 checks): OK (4 exists() + 9 archivo_recuperacion_0X + 2 enrutamientos + tests PASSED).
+  - C-19 (3 checks): OK (26 grep + AST OK + tests PASSED).
+  - C-20 (4 checks): OK (1 captura + 7 waiting_for_agent + 5 elegir-opcion + tests PASSED).
+  - C-11..C-16 (6 mantenidos): OK (_ciclo_w3 ausente + informe incompletitud presente + Director por código + 03_objetivo referenciado + Orchestrator intacto + VigilanteWorkspace presente).
+  - py_compile: 7/7 OK.
+- **Pendiente para el Director:**
+  - I.3.b: validar en Windows ejecutando `update_czai.ps1` desde el `.zip` de Descargas.
+  - I.3.e: tras confirmar el push, re-clonar contexto_zai desde GitHub.
+
+<!-- sesión: 20 -->

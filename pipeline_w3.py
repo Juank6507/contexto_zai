@@ -494,8 +494,8 @@ Responde SOLO con JSON:
             Crítico. Si la cascada no completa (N3 publicó
             ``pending_task``) o el Crítico agota ``MAX_ITER_W3``,
             devuelve ``""`` — el llamador (``EstadoGenerator``) lo
-            interpreta como "sección pendiente de enriquecer" y emite
-            el marcador ``<!-- pendiente_enriquecer_w3:{seccion} -->``.
+            interpreta como "sección pendiente de enriquecer" y deja
+            la sección vacía (v7.5.2 F1: sin marcadores placeholder).
 
         Raises:
             ValueError: si ``tipo_validador`` no es uno de los válidos.
@@ -1838,7 +1838,7 @@ PROMPT_OBJETIVO_DESDE_RESUMENES = """Eres un subagente del proceso contexto_zai.
 
 El archivo debe tener EXACTAMENTE estas 4 secciones en este orden:
 
-1. ``## G0.A — Quién eres``: identidad del agente (nombre, modelo, sandbox, Director). Si los datos no aparecen en los RESUMENES, deja placeholders ``__MODELO_AGENTE__``, ``__DIRECTOR__``, ``__EMAIL__``.
+1. ``## G0.A — Quién eres``: identidad del agente (nombre, modelo, sandbox, Director). Si los datos no aparecen en los RESUMENES, deja la sección vacía (v7.5.2 F1: sin placeholders ``__*__``; el llamador rellenará por código o emitirá ``pending_task`` con bundle D9).
 2. ``## G0.B — Norte del proyecto``: el norte/objetivo del proyecto, derivado de los temas y decisiones mencionados en los RESUMENES.
 3. ``## G0.C — Qué te pasó y cómo recuperarte``: acta de nacimiento del proyecto (cómo empezó, según los RESUMENES) + evolución cronológica + procedimiento de recuperación.
 4. **Procedimiento de recuperación** (dentro de G0.C o como sub-sección): pasos numerados que el agente debe seguir si pierde contexto (leer 03, leer 00, leer 01, lanzar subagente, leer 02).
@@ -1846,7 +1846,8 @@ El archivo debe tener EXACTAMENTE estas 4 secciones en este orden:
 ## Restricciones
 
 - NO uses el placeholder legacy ``Proyecto sobre:`` — ese formato está prohibido en v7.1.
-- NO inventes información que no esté en los RESUMENES. Si un dato falta, deja un placeholder explícito.
+- NO uses placeholders con marcadores de doble guión bajo (``__*__``) — prohibidos desde v7.5.2 F1. Si un dato falta, deja la sección vacía (el llamador la rellena por código o emite ``pending_task`` con bundle D9).
+- NO inventes información que no esté en los RESUMENES. Si un dato falta, deja la sección vacía.
 - El archivo debe tener al menos 300 caracteres.
 - Escribe en segunda persona ("sos", "trabajás", "tu tarea") como estilo del agente.
 

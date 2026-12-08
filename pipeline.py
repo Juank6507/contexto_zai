@@ -2595,6 +2595,147 @@ _regenerar_indice_tras_enriquecimiento = SubprocesoArchivos._regenerar_indice_tr
 _normalizar_bloques_externos = SubprocesoArchivos._normalizar_bloques_externos
 
 
+# ============================================================
+# v7.5.2 F3 (D3/C-19): SubprocesoArchivos condicional.
+# ------------------------------------------------------------
+# ``_generar_archivos_recuperacion`` se invoca sólo cuando:
+#   (1) el chat es cronológico (estructura de exchanges con timestamps), Y
+#   (2) el exchange más reciente de la fuente > primer exchange del
+#       ``bloque_01.md`` del contexto existente (hay intercambios nuevos).
+# Si no cumple ambas, no se invoca (no sobreescribe archivos correctos).
+# La condicionalidad aplica a la invocación PROACTIVA del pipeline y del
+# endpoint ``/generar-archivos``; NO aplica a la invocación REACTIVA del
+# D7 (``despachar_por_tipo`` despacha pending_tasks explícitas emitidas
+# por la auditoría F2).
+# ============================================================
+
+def _es_cronologico(fuente) -> bool:
+    """v7.5.2 F3 (D3): verifica que la fuente tenga estructura de
+    exchanges con timestamps (cronológica).
+
+    Args:
+        fuente: Lista de exchanges (objetos ``Exchange``) o dict con
+            clave ``exchanges``. Si es ``None`` o está vacío, devuelve
+            ``False``.
+
+    Returns:
+        ``True`` si cada exchange tiene ``start_timestamp`` (o
+        ``timestamp``) válido. ``False`` en caso contrario.
+    """
+    if fuente is None:
+        return False
+    # Aceptar lista de exchanges directamente, o dict con clave "exchanges".
+    exchanges = fuente
+    if isinstance(fuente, dict):
+        exchanges = fuente.get("exchanges") or fuente.get("intercambios") or []
+    if not exchanges or not isinstance(exchanges, (list, tuple)):
+        return False
+    for ex in exchanges:
+        # Cada exchange debe tener un timestamp (start_timestamp o timestamp).
+        ts = getattr(ex, "start_timestamp", None) or getattr(ex, "timestamp", None)
+        if ts is None:
+            # Si es dict, intentar por clave.
+            if isinstance(ex, dict):
+                ts = ex.get("start_timestamp") or ex.get("timestamp")
+            if ts is None:
+                return False
+    return True
+
+
+def _hay_intercambios_nuevos(fuente, workspace_dir) -> bool:
+    """v7.5.2 F3 (D3): compara el timestamp del exchange más reciente de
+    la fuente contra el timestamp del primer exchange del ``bloque_01.md``
+    del contexto existente.
+
+    Lee ``bloque_01.md`` del workspace, extrae el timestamp del primer
+    exchange (con un regex portátil sobre el encabezado del bloque).
+    Compara contra el timestamp del exchange más reciente de la fuente.
+
+    Args:
+        fuente: Lista de exchanges (objetos ``Exchange``) o dict.
+        workspace_dir: Directorio del workspace donde vive ``bloque_01.md``.
+
+    Returns:
+        ``True`` si la fuente es estrictamente más reciente que el primer
+        exchange del ``bloque_01.md``. ``False`` si no hay bloque_01, si
+        no se puede extraer el timestamp, o si la fuente no es más reciente.
+    """
+    import re as _re_f3
+    if fuente is None:
+        return False
+    exchanges = fuente
+    if isinstance(fuente, dict):
+        exchanges = fuente.get("exchanges") or fuente.get("intercambios") or []
+    if not exchanges:
+        return False
+    # Timestamp más reciente de la fuente.
+    fuente_ts = 0
+    for ex in exchanges:
+        ts = getattr(ex, "end_timestamp", None) or getattr(ex, "start_timestamp", None) or getattr(ex, "timestamp", None)
+        if ts is None and isinstance(ex, dict):
+            ts = ex.get("end_timestamp") or ex.get("start_timestamp") or ex.get("timestamp")
+        if ts and ts > fuente_ts:
+            fuente_ts = ts
+    if fuente_ts == 0:
+        return False
+    # Leer bloque_01.md y extraer el timestamp del primer exchange.
+    ws = Path(workspace_dir)
+    bloque_path = ws / "bloque_01.md"
+    if not bloque_path.exists():
+        # Sin bloque_01 previo → todo es nuevo.
+        return True
+    try:
+        contenido = bloque_path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return False
+    # El bloque tiene un header ``**Período:** YYYY-MM-DD -> YYYY-MM-DD``
+    # o timestamps ISO. Extraer la primera fecha YYYY-MM-DD.
+    m = _re_f3.search(r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})", contenido)
+    if not m:
+        # Sin período identificable → no podemos comparar; default True
+        # (prefiere regenerar antes que saltar).
+        return True
+    from datetime import datetime as _dt_f3
+    try:
+        bloque_dt = _dt_f3.fromisoformat(m.group(1))
+        bloque_ts = int(bloque_dt.timestamp())
+    except Exception:
+        return True
+    return fuente_ts > bloque_ts
+
+
+def _generar_archivos_recuperacion_condicional(fuente, workspace_dir) -> dict:
+    """v7.5.2 F3 (D3/C-19): invoca ``SubprocesoArchivos._generar_archivos_recuperacion``
+    sólo si la fuente es cronológica Y hay intercambios nuevos respecto
+    al ``bloque_01.md`` del workspace.
+
+    Si no cumple ambas condiciones, no invoca y devuelve
+    ``{"skipped": True, "motivo": "..."}``.
+
+    Esta función es el guard secuencial (Invariante 5: el pipeline es un
+    grafo secuencial P1-P19; F3 añade un ``if``, no un paso paralelo).
+    """
+    ws = Path(workspace_dir)
+    # Guard condicional (D3): la invocación a SubprocesoArchivos sólo
+    # ocurre si la fuente es cronológica Y hay intercambios nuevos
+    # (timestamp del exchange más reciente de la fuente > timestamp del
+    # primer exchange del bloque_01.md del workspace).
+    if _es_cronologico(fuente) and _hay_intercambios_nuevos(fuente, ws):
+        return SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=ws)
+    # Si no cumple ambas condiciones, decidir el motivo para logging.
+    if not _es_cronologico(fuente):
+        logger.info(
+            "v7.5.2 F3 (D3): fuente no cronológica — no se invoca "
+            "SubprocesoArchivos._generar_archivos_recuperacion."
+        )
+        return {"skipped": True, "motivo": "fuente_no_cronologica"}
+    logger.info(
+        "v7.5.2 F3 (D3): sin intercambios nuevos respecto a bloque_01 — "
+        "no se invoca SubprocesoArchivos._generar_archivos_recuperacion."
+    )
+    return {"skipped": True, "motivo": "sin_intercambios_nuevos"}
+
+
 if __name__ == "__main__":
     # Compatibilidad Windows: reconfigurar stdout/stderr a UTF-8
     import io as _io, sys as _sys
