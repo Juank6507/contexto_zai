@@ -1024,3 +1024,223 @@ class SubprocesoArchivos:
                 task_id, e,
             )
 
+    # ============================================================
+    # v7.6 F5 (C-05.1, C-05.2, C-05.3, C-05.4, C-10.1) — métodos
+    # individuales para generar 00, 01, 02, 03 por separado.
+    # ------------------------------------------------------------
+    # Cada método genera SÓLO un archivo sin tocar los demás. Esto
+    # permite que el W3 #1 (paso 4, F4) y el W3 #2 (paso 7, F8) invoquen
+    # la generación de un solo archivo vía su endpoint (C-10). El método
+    # principal ``_generar_archivos_recuperacion`` (más arriba) sigue
+    # generando los 4 — no se refactoriza (factor 6 / NH18: parche
+    # quirúrgico, no reescritura).
+    # ============================================================
+
+    @staticmethod
+    def _generar_00(
+        workspace_dir: Path | str,
+        chat_id: str = "",
+        llm: Optional[PlatformLLM] = None,
+    ) -> dict:
+        """v7.6 F5 (C-05.1, C-05.5): genera SÓLO ``00_estado_actual.md``.
+
+        Extrae la lógica del paso 1 de ``_generar_archivos_recuperacion``
+        (EstadoGenerator con intercambios reconstruidos + launcher
+        ProcesadorIntercambios). NO toca 01, 02, 03 — el W3 #1 puede
+        invocar este método individualmente para resolver una
+        ``pending_task`` de ``tipo=archivo_recuperacion_00`` sin
+        regenerar los demás archivos (C-10).
+
+        Args:
+            workspace_dir: Directorio del workspace.
+            chat_id: Identificador del chat (cabecera del 00).
+            llm: Implementación PlatformLLM opcional. Si es None, ZaiLLM().
+
+        Returns:
+            Dict con ``success``, ``archivo_generado``.
+        """
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            return {"success": False, "error": f"workspace no existe: {workspace_dir}"}
+        try:
+            from contexto_zai.generation.estado_generator import EstadoGenerator
+            from contexto_zai.procesadores.procesador_intercambios import ProcesadorIntercambios
+            import json as _json_g00
+            # Leer metadata para tema_actual (opcional, hint).
+            meta_path = ws / "_metadata.json"
+            exchanges = []
+            if meta_path.exists():
+                try:
+                    _meta_g00 = _json_g00.loads(meta_path.read_text(encoding="utf-8"))
+                except Exception:
+                    _meta_g00 = {}
+            else:
+                _meta_g00 = {}
+            try:
+                from contexto_zai.processing.exchange_builder import ExchangeBuilder
+                exchanges = ExchangeBuilder.build_from_workspace(ws)
+            except Exception:
+                exchanges = []
+            launcher = ProcesadorIntercambios(workspace_dir=ws)
+            estado_gen = EstadoGenerator(
+                workspace_dir=ws, chat_id=chat_id, launcher=launcher,
+            )
+            estado_content = estado_gen.generate(exchanges, chat_label=chat_id or "contexto_zai")
+            estado_path = ws / "00_estado_actual.md"
+            estado_path.write_text(estado_content, encoding="utf-8")
+            logger.info("v7.6 F5 (C-05.1): 00_estado_actual.md generado por _generar_00")
+            return {"success": True, "archivo_generado": "00_estado_actual.md"}
+        except Exception as e:
+            logger.warning("v7.6 F5 (C-05.1): _generar_00 falló: %s", e)
+            return {"success": False, "error": str(e)}
+
+    @staticmethod
+    def _generar_01(workspace_dir: Path | str) -> dict:
+        """v7.6 F5 (C-05.2): genera SÓLO ``01_indice_recuperacion.md``.
+
+        Delega en ``_regenerar_indice_tras_enriquecimiento`` (existente
+        desde v6.10 F4). NO toca 00, 02, 03.
+
+        Returns:
+            Dict con ``success``, ``archivo_generado``.
+        """
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            return {"success": False, "error": f"workspace no existe: {workspace_dir}"}
+        try:
+            SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=ws)
+            logger.info("v7.6 F5 (C-05.2): 01_indice_recuperacion.md generado por _generar_01")
+            return {"success": True, "archivo_generado": "01_indice_recuperacion.md"}
+        except Exception as e:
+            logger.warning("v7.6 F5 (C-05.2): _generar_01 falló: %s", e)
+            return {"success": False, "error": str(e)}
+
+    @staticmethod
+    def _generar_02(workspace_dir: Path | str) -> dict:
+        """v7.6 F5 (C-05.3): genera SÓLO ``02_decisiones_clave.md``.
+
+        Delega en ``_consolidar_decisiones_llm`` (existente desde v6.4 F1).
+        NO toca 00, 01, 03.
+
+        Returns:
+            Dict con ``success``, ``archivo_generado``, ``decisiones_consolidadas``.
+        """
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            return {"success": False, "error": f"workspace no existe: {workspace_dir}"}
+        try:
+            n = SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=ws)
+            logger.info(
+                "v7.6 F5 (C-05.3): 02_decisiones_clave.md generado por _generar_02 (%d decisiones)",
+                n,
+            )
+            return {
+                "success": True,
+                "archivo_generado": "02_decisiones_clave.md",
+                "decisiones_consolidadas": n,
+            }
+        except Exception as e:
+            logger.warning("v7.6 F5 (C-05.3): _generar_02 falló: %s", e)
+            return {"success": False, "error": str(e)}
+
+    @staticmethod
+    def _generar_03(
+        workspace_dir: Path | str,
+        llm: Optional[PlatformLLM] = None,
+    ) -> dict:
+        """v7.6 F5 (C-05.4): genera SÓLO ``03_objetivo_proyecto.md``.
+
+        Crea el archivo con datos por código (modelo, director, email,
+        acta) — sin placeholders ``__*__`` (v7.5.2 F1). NO sobrescribe
+        si ya existe. NO toca 00, 01, 02.
+
+        Returns:
+            Dict con ``success``, ``archivo_generado``, ``genero_03``.
+        """
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            return {"success": False, "error": f"workspace no existe: {workspace_dir}"}
+        objetivo_path = ws / "03_objetivo_proyecto.md"
+        if objetivo_path.exists():
+            return {
+                "success": True,
+                "archivo_generado": "03_objetivo_proyecto.md",
+                "genero_03": False,
+                "motivo": "ya_existe",
+            }
+        try:
+            # Datos por código (mismo código que paso 4 de
+            # _generar_archivos_recuperacion — v7.5.2 F1).
+            modelo_agente = ""
+            try:
+                from contexto_zai.platforms.zai.zai_llm import ZaiLLM as _ZaiLLM
+                _llm_inst = _ZaiLLM()
+                modelo_agente = _llm_inst.get_default_model_heavy() or ""
+            except Exception:
+                pass
+            email_director = ""
+            director_nombre = ""
+            try:
+                from contexto_zai.platforms.zai.zai_auth import ZaiAuth as _ZaiAuth
+                _auth = _ZaiAuth()
+                email_director = _auth.get_email() or ""
+                if email_director and "@" in email_director and "guest" not in email_director.lower():
+                    _nombre_part = email_director.split("@")[0]
+                    director_nombre = _nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
+            except Exception:
+                pass
+            acta_nacimiento = ""
+            try:
+                import re as _re_acta
+                _bloques = sorted(ws.glob("bloque_*.md"))
+                if _bloques:
+                    _bloque_mas_antiguo = None
+                    _fecha_mas_antigua = None
+                    for _b in _bloques:
+                        _content_b = _b.read_text(encoding="utf-8", errors="ignore")[:1500]
+                        _m = _re_acta.search(
+                            r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})",
+                            _content_b,
+                        )
+                        if _m:
+                            _fecha = _m.group(1)
+                            if _fecha_mas_antigua is None or _fecha < _fecha_mas_antigua:
+                                _fecha_mas_antigua = _fecha
+                                _bloque_mas_antiguo = _b
+                    if _bloque_mas_antiguo is None:
+                        _bloque_mas_antiguo = _bloques[-1]
+                    _bloque_content = _bloque_mas_antiguo.read_text(encoding="utf-8")
+                    _match_director = _re_acta.search(
+                        r"### Director:\s*\n(.+?)(?=\n###|\n##|\Z)",
+                        _bloque_content,
+                        _re_acta.DOTALL,
+                    )
+                    if _match_director:
+                        acta_nacimiento = _match_director.group(1).strip()[:500]
+            except Exception:
+                pass
+            plantilla = (
+                "# Objetivo del Proyecto — Contexto Zai\n\n"
+                "## G0.A — Quién eres\n\n"
+                f"Sos un agente Z.ai (modelo {modelo_agente}) que "
+                f"**{director_nombre}** está construyendo como parte de una "
+                "estrategia mayor de trabajo con proyectos informáticos. Tu nombre "
+                "interno en esta fase es **CZAI** (Contexto Zai). Trabajás en un "
+                "sandbox de Z.ai en la ruta ``/home/z/my-project/`` "
+                "(Next.js + Bun + Python venv).\n\n"
+                "## G0.B — Norte del proyecto\n\n"
+                "\n\n"
+                "## G0.C — Acta de nacimiento\n\n"
+                f"{acta_nacimiento}\n"
+            )
+            objetivo_path.write_text(plantilla, encoding="utf-8")
+            logger.info("v7.6 F5 (C-05.4): 03_objetivo_proyecto.md creado por _generar_03")
+            return {
+                "success": True,
+                "archivo_generado": "03_objetivo_proyecto.md",
+                "genero_03": True,
+            }
+        except Exception as e:
+            logger.warning("v7.6 F5 (C-05.4): _generar_03 falló: %s", e)
+            return {"success": False, "error": str(e)}
+

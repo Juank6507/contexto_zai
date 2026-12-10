@@ -8191,6 +8191,34 @@ La v6.12 dejó 21 problemas detectados tras el DCEPI de corrección (elementos D
 
 ## Notas finales
 
+---
+
+# Specs v6.14 a v7.5.2 — Resumen ejecutivo
+
+> Actualizado el 2026-12-08. Las specs v6.14 a v7.5.2 existen como archivos individuales en `Documentos/spec_recuperacion_contexto_v{X}.md`. Este resumen preserva el índice y propósito de cada una.
+
+| Versión | Fecha | Líneas | Propósito | Archivo |
+|---|---|---|---|---|
+| v6.14 | 2026-11-02 | 159 | Reorganación pipeline 19 pasos + daemon + detonante | `spec_v6.14.md` |
+| v6.15 | 2026-11-02 | 86 | ProgressMonitor + arnés 3 niveles + contabilidad por estado físico | `spec_v6.15.md` |
+| v6.16 | 2026-11-03 | 93 | Reempaquetado v6.12 (clon limpio) tras 3 rechazos | `spec_v6.16.md` |
+| v6.17 | 2026-11-03 | 99 | Fixes de los 8 problemas de v6.18 | `spec_v6.17.md` |
+| v6.18 | 2026-11-15 | 79 | Identidad del workspace (P1, P5, P4) | `spec_v6.18.md` |
+| v6.19 | 2026-11-15 | 96 | Arquitectura del pipeline + autonomía del agente | `spec_v6.19.md` |
+| v6.20 | 2026-11-21 | 39 | Cierre formal v6.19 + arquitectura | `spec_v6.20.md` |
+| v7.0 | 2026-11-21 | 127 | Modularización pipeline en 5 subprocesos + abstracción plataforma | `spec_v7.0.md` |
+| v7.1 | 2026-11-22 | 463 | F2 (período timestamps) + F5 (objetivo vía W3) + F6 (D4/A3/A4 vía W3) + auditoría completa | `spec_v7.1.md` |
+| v7.1.1 | 2026-11-30 | 492 | Re-implementación EPI: 7 bugs B1-B7 del daemon | `spec_v7.1.1.md` |
+| v7.2 | 2026-12-02 | 775 | 10 items: acceso LLM por cascada, sin placeholders, auditoría completitud, 4 opciones Caso 4, log estructurado | `spec_v7.2.md` |
+| v7.3 | 2026-12-04 | 132 | 5 acuerdos A1-A5: integración agente-daemon, modularización, eliminación placeholders, D7 terminación, auditoría comunicada | `spec_v7.3.md` |
+| v7.4 | 2026-12-04 | 62 | Unificación pipeline-run + /elegir-opcion-contexto | `spec_v7.4.md` |
+| v7.5 | 2026-12-06 | 636 | Reestructuración D1-D10: Crítico=subagente, cascada=solo LLM, W3 paralelo, sin regex, auditoría=completitud, dos caminos daemon, daemon vigilante, bundle D9, logger unificado | `spec_v7.5.md` |
+| v7.5.1 | 2026-12-07 | 47 | Correcciones de v7.5 por otro agente CZAI | `spec_v7.5.1.md` |
+| v7.5.2 | 2026-12-08 | 481 | 4 fixes D1-D4: daemon persiste opciones Caso 4, auditoría detecta archivos ausentes, SubprocesoArchivos condicional, eliminar todos los placeholders | `spec_v7.5.2.md` |
+
+**Versión vigente:** v7.5.2 (commit `d1f348a`).
+
+
 - Este documento fue generado el 2025-01-09 consolidando las 10 versiones
   históricas iniciales de spec del proyecto CZAI.
 - Actualizado el 2026-10-10 con las 9 versiones v6.5 → v6.9, reconstruidas

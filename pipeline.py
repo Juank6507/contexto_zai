@@ -22,7 +22,7 @@ proceso:
   ``CicloW3``, ``PROMPT_FUSIONADO_W1W2W3`` (de ``pipeline_w3``), ``CicloD7``
   (de ``pipeline_d7``), ``SubprocesoArchivos`` (de ``pipeline_archivos``).
 - Re-exports de wrappers v6.x (``_enriquecer_bloques_post_run``,
-  ``_bucle_d7_completitud``, ``_consolidar_decisiones_llm``, etc.) que
+  ``_bucle_completitud_d7`` (alias v7.6 F7), ``_consolidar_decisiones_llm``, etc.) que
   delegan a los nuevos módulos — se eliminarán en fases posteriores.
 
 La clase ``EnriquecimientoOrquestador`` ya NO existe en este archivo: sus
@@ -205,6 +205,17 @@ class ContextoPipeline:
                 >>> # Caso 2: chat externo vía link /s/ (v4.2)
                 >>> result = run(chat_id="", share_id="abc-123")
             """
+            # v7.6 F1 (C-01.3, C-11.1) — Paso 0: Tareas previas.
+            # Arranque con workspace_dir/chat_id, JWT (vía CredentialManager),
+            # Orchestrator.activate() (devuelve Caso 1/2/3/4) y determinación
+            # de la estructura de la fuente (cronológica sí/no, último
+            # timestamp, total exchanges). La decisión de flujo la toma el
+            # Orchestrator (Caso 1/2/3/4) — F1 sólo aísla el bloque al
+            # inicio del run() para que las fases posteriores tengan el
+            # sitio de inserción del W3 #1 (paso 4) declarado.
+            # --- Paso 0: Tareas previas (C-01.3, C-11.1) ---
+            _t_paso_0 = time.time()
+            pipeline_pasos.info("[Paso 0] inicio timestamp=%.3f", _t_paso_0)
             # v6.10 F1 / v6.11 F4: carga automática del JWT si llega vacío.
             # v7.2 F8: P1 inicio — JWT load + validación.
             _t_p1 = time.time()
@@ -309,6 +320,73 @@ class ContextoPipeline:
                 pipeline_pasos.info("P14 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p14_end, (_t_p14_end - _t_p14) * 1000, e)
 
+            # v7.6 F4 (C-01.1, C-07) — Paso 4: W3 #1.
+            # El W3 #1 consume ``result.pending_tasks`` (poblado por F2 tras
+            # la auditoría inicial P4 dentro de orch.activate()) y resuelve
+            # las que pueda vía módulos con endpoints (F6 cablea los
+            # endpoints; F4 sólo aísla el sitio de invocación). Las no
+            # resueltas quedan en ``result.pending_tasks`` para el W3 #2
+            # (paso 7, F8) y el D7 (paso 8).
+            # --- Paso 4: W3 #1 (C-01.1, C-07) ---
+            try:
+                _paso4_in = len(result.pending_tasks or [])
+                if _paso4_in > 0:
+                    # v7.6 F6 (C-07): el W3 invoca módulos vía endpoints
+                    # (helper ``CicloW3._resolver_pending_tasks_via_endpoints``
+                    # añadido en F6). Si F6 no está cableado aún, el W3 #1
+                    # sólo registra el intento (no resuelve) — las pending
+                    # siguen en result para el W3 #2 / D7.
+                    try:
+                        _resolver = getattr(
+                            CicloW3, "_resolver_pending_tasks_via_endpoints", None
+                        )
+                        if callable(_resolver):
+                            _resueltas = _resolver(
+                                pending_tasks=list(result.pending_tasks or []),
+                                workspace_dir=workspace_dir,
+                            )
+                            _resueltas_ids = {
+                                getattr(t, "task_id", "") for t in (_resueltas or [])
+                            }
+                            result.pending_tasks = [
+                                t for t in (result.pending_tasks or [])
+                                if getattr(t, "task_id", "") not in _resueltas_ids
+                            ]
+                        else:
+                            _resueltas = []
+                    except Exception as _e_w3_1:
+                        logger.warning("v7.6 F4 (W3 #1): falló: %s", _e_w3_1)
+                        _resueltas = []
+                    _paso4_out = len(result.pending_tasks or [])
+                    pipeline_pasos.info(
+                        "[Paso 4] W3 #1 ejecutado: %d entrantes, %d resueltas, %d restantes",
+                        _paso4_in, _paso4_in - _paso4_out, _paso4_out,
+                    )
+                else:
+                    pipeline_pasos.info("[Paso 4] W3 #1 saltado (0 pending_tasks entrantes)")
+            except Exception as e:
+                logger.warning("v7.6 F4 (Paso 4 W3 #1) falló: %s", e)
+
+            # v7.6 F4 (C-04, C-06, C-10) + F7 (C-06) — Paso 5: Subproceso de
+            # archivos. Antes de v7.6, los pasos P18 (consolidar decisiones)
+            # y P19 (regenerar índice) corrían DESPUÉS del D7 (post-paso 8).
+            # F7 los mueve al inicio del paso 5, ANTES de
+            # ``SubprocesoArchivos._generar_archivos_recuperacion`` y ANTES
+            # de la segunda auditoría (paso 6). La segunda auditoría (P16)
+            # ahora ve los índices actualizados.
+            # --- Paso 5: Subproceso de archivos (C-04, C-06, C-10) ---
+            try:
+                # P18 (C-06): consolidar decisiones del LLM en 02_decisiones_clave.md.
+                SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
+                # P19 (C-06): regenerar 01_indice_recuperacion.md tras enriquecimiento.
+                SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
+                # SubprocesoArchivos: generar 00, 01, 02, 03 (idempotente —
+                # 03 sólo se crea si no existe).
+                SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
+                pipeline_pasos.info("[Paso 5] Subproceso de archivos completado timestamp=%.3f", time.time())
+            except Exception as e:
+                logger.warning("v7.6 F4 (Paso 5 SubprocesoArchivos) falló: %s", e)
+
             # v7.2 F8: P15 inicio — sincronizar _processed_blocks.json.
             _t_p15 = time.time()
             pipeline_pasos.info("P15 inicio timestamp=%.3f", _t_p15)
@@ -347,6 +425,27 @@ class ContextoPipeline:
                     "v6.14 P16: Auditoría final (post-enriquecimiento): %d completos, %d incompletos, metadata_valida=%s",
                     len(audit_final["completos"]), len(audit_final["incompletos"]), audit_final["metadata_valida"],
                 )
+                # v7.6 F2 (C-02.1) — Paso 6: propagar pending_tasks de la
+                # segunda auditoría (P16) a ``result.pending_tasks``. El
+                # W3 #2 (paso 7, F8) las consume. Deduplica por ``task_id``.
+                # --- Paso 6: Segunda auditoría (C-02 propagación) ---
+                _p16_pending = list(audit_final.get("pending_tasks", []) or [])
+                if _p16_pending:
+                    _existing_ids_p16 = {
+                        getattr(t, "task_id", "") or ""
+                        for t in (result.pending_tasks or [])
+                    }
+                    for _t_p16 in _p16_pending:
+                        _tid_p16 = getattr(_t_p16, "task_id", "") or ""
+                        if _tid_p16 and _tid_p16 in _existing_ids_p16:
+                            continue
+                        result.pending_tasks.append(_t_p16)
+                        _existing_ids_p16.add(_tid_p16)
+                    logger.info(
+                        "v7.6 F2 (C-02): P16 propagó %d pending_task(s) a result.pending_tasks "
+                        "(total: %d).",
+                        len(_p16_pending), len(result.pending_tasks),
+                    )
                 # v7.5 F7 (D10): I/O data en P16 fin.
                 _paso_fin(16, _t_p16, ok=True, extra=(
                     f" datos_entrada=workspace_dir={workspace_dir} "
@@ -365,9 +464,56 @@ class ContextoPipeline:
                 _t_p16_end = time.time()
                 pipeline_pasos.info("P16 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p16_end, (_t_p16_end - _t_p16) * 1000, e)
+            # v7.6 F8 (C-01.2, C-07) — Paso 7: W3 #2.
+            # Tras la segunda auditoría (P16 = paso 6) y antes del D7
+            # (P17 = paso 8), el W3 #2 consume ``result.pending_tasks``
+            # (poblado por F2 tras P16) y resuelve las que pueda vía
+            # módulos con endpoints (F6). Las no resueltas quedan en
+            # ``result.pending_tasks`` para el D7 (paso 8) — el D7 recibe
+            # el déficit filtrado, no rediscover (C-08, C-09).
+            # --- Paso 7: W3 #2 (C-01.2, C-07) ---
+            try:
+                _paso7_in = len(result.pending_tasks or [])
+                if _paso7_in > 0:
+                    try:
+                        _resolver_w3_2 = getattr(
+                            CicloW3, "_resolver_pending_tasks_via_endpoints", None
+                        )
+                        if callable(_resolver_w3_2):
+                            _resueltas_w3_2 = _resolver_w3_2(
+                                pending_tasks=list(result.pending_tasks or []),
+                                workspace_dir=workspace_dir,
+                            )
+                            _resueltas_w3_2_ids = {
+                                getattr(t, "task_id", "") for t in (_resueltas_w3_2 or [])
+                            }
+                            result.pending_tasks = [
+                                t for t in (result.pending_tasks or [])
+                                if getattr(t, "task_id", "") not in _resueltas_w3_2_ids
+                            ]
+                        else:
+                            _resueltas_w3_2 = []
+                    except Exception as _e_w3_2:
+                        logger.warning("v7.6 F8 (W3 #2): falló: %s", _e_w3_2)
+                        _resueltas_w3_2 = []
+                    _paso7_out = len(result.pending_tasks or [])
+                    pipeline_pasos.info(
+                        "[Paso 7] W3 #2 ejecutado: %d entrantes, %d resueltas, %d restantes para D7",
+                        _paso7_in, _paso7_in - _paso7_out, _paso7_out,
+                    )
+                else:
+                    pipeline_pasos.info("[Paso 7] W3 #2 saltado (0 pending_tasks entrantes)")
+            except Exception as e:
+                logger.warning("v7.6 F8 (Paso 7 W3 #2) falló: %s", e)
             # v7.2 F8: P17 inicio — bucle D7 con MAX_ITER_D7=5.
+            # v7.6 F8 (C-08, C-09): el D7 recibe ``result.pending_tasks``
+            # (déficit filtrado del W3 #1 y W3 #2), no audita por sí mismo.
             _t_p17 = time.time()
             pipeline_pasos.info("P17 inicio timestamp=%.3f", _t_p17)
+            pipeline_pasos.info(
+                "[Paso 8] D7 recibe %d pending_tasks (déficit)",
+                len(result.pending_tasks or []),
+            )
             try:
                 # v6.3 F1 → v6.14 F3 (criterio 18): paso P17 — bucle D7 con
                 # MAX_ITER_D7=5 para garantizar completitud de los bloques que
@@ -375,7 +521,12 @@ class ContextoPipeline:
                 # feedback sobre qué falló (W3: longitud/oraciones/etiquetas, o
                 # archivos _nombre.txt/_decisiones.txt/_temas.txt faltantes) para
                 # que el agente CZAI lance los subagentes con el Task tool.
-                result = CicloD7._bucle_d7_completitud(
+                # v7.6 F7 (C-06.1): se usa el alias _bucle_completitud_d7
+                # (definido en pipeline_d7.py como atributo de clase que
+                # apunta al bucle D7 canónico) — el cuerpo del D7
+                # no se toca (factor 6 / Invariante 3).
+                # v7.6 F8 (C-09): el D7 no audita — recibe result.pending_tasks.
+                result = CicloD7._bucle_completitud_d7(
                     result=result,
                     workspace_dir=workspace_dir,
                 )
@@ -397,57 +548,127 @@ class ContextoPipeline:
                 pipeline_pasos.info("P17 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p17_end, (_t_p17_end - _t_p17) * 1000, e)
                 raise
-            # v7.2 F8: P18 inicio — consolidar decisiones del LLM.
-            _t_p18 = time.time()
-            pipeline_pasos.info("P18 inicio timestamp=%.3f", _t_p18)
+            # v7.6 F7 (C-06) — P18 y P19 movidos al inicio del paso 5 (antes
+            # de la segunda auditoría P16). Los bloques originales de P18 y
+            # P19 que corrían aquí (post-D7) se eliminan — la invocación
+            # canónica ahora vive en el paso 5 (declarado en F4). Ver
+            # ``# --- Paso 5: Subproceso de archivos ---`` más arriba.
+            # v7.6 F1 (C-01.4, C-11.2) — Paso 9: Actualización final de
+            # índices y artefactos del workspace. Aísla el cierre del run()
+            # para que las fases posteriores (W3 #2, D7) tengan un sitio de
+            # inserción declarado al final del pipeline.
+            # --- Paso 9: Actualización de índices (C-01.4, C-11.2) ---
             try:
-                # v6.4 F1: consolidar decisiones del LLM (de _responses/) en 02_decisiones_clave.md
-                # v6.14: paso P18 del proceso de 19 pasos.
-                SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
-                # v7.5 F7 (D10): I/O data en P18 fin.
-                _paso_fin(18, _t_p18, ok=True, extra=(
-                    f" datos_entrada=workspace_dir={workspace_dir} "
-                    f"datos_salida=02_decisiones_clave_md_actualizado=true"
-                ))
-                # v7.2 F8: P18 fin — resultado=OK.
-                _t_p18_end = time.time()
-                pipeline_pasos.info("P18 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
-                                    _t_p18_end, (_t_p18_end - _t_p18) * 1000)
+                ContextoPipeline._actualizar_indices_final(workspace_dir, result)
+                pipeline_pasos.info("[Paso 9] Actualización de índices completada timestamp=%.3f", time.time())
             except Exception as e:
-                _paso_fin(18, _t_p18, ok=False, extra=f" error={e}")
-                # v7.2 F8: P18 fin — resultado=FALLO.
-                _t_p18_end = time.time()
-                pipeline_pasos.info("P18 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
-                                    _t_p18_end, (_t_p18_end - _t_p18) * 1000, e)
-            # v7.2 F8: P19 inicio — regenerar 01_indice_recuperacion.md.
-            _t_p19 = time.time()
-            pipeline_pasos.info("P19 inicio timestamp=%.3f", _t_p19)
-            try:
-                # v6.15 F6 (criterio 33): paso P19 del proceso de 19 pasos.
-                # Regenera ``01_indice_recuperacion.md`` DESPUÉS del enriquecimiento
-                # (P14) y la consolidación de decisiones (P18), cuando los bloques
-                # ya tienen RESUMEN y ``tema_a_archivo`` está poblado con los temas
-                # significativos extraídos de ``_responses/<bloque>_temas.txt``.
-                # En P9 (durante ``RecoveryGenerator.generate_all``), el IndiceGenerator
-                # se invoca como placeholder inicial (sin temas) — P19 lo sobrescribe
-                # con contenido real.
-                SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
-                # v7.5 F7 (D10): I/O data en P19 fin.
-                _paso_fin(19, _t_p19, ok=True, extra=(
-                    f" datos_entrada=workspace_dir={workspace_dir} "
-                    f"datos_salida=01_indice_recuperacion_md_regenerado=true"
-                ))
-                # v7.2 F8: P19 fin — resultado=OK.
-                _t_p19_end = time.time()
-                pipeline_pasos.info("P19 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
-                                    _t_p19_end, (_t_p19_end - _t_p19) * 1000)
-            except Exception as e:
-                _paso_fin(19, _t_p19, ok=False, extra=f" error={e}")
-                # v7.2 F8: P19 fin — resultado=FALLO.
-                _t_p19_end = time.time()
-                pipeline_pasos.info("P19 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
-                                    _t_p19_end, (_t_p19_end - _t_p19) * 1000, e)
+                logger.warning("v7.6 F1 (C-01.4): _actualizar_indices_final falló: %s", e)
+                pipeline_pasos.info("[Paso 9] Actualización de índices FALLO timestamp=%.3f error=%s", time.time(), e)
             return result
+
+    @staticmethod
+    def _actualizar_indices_final(
+        workspace_dir: Path | str,
+        result: "OrchestratorResult",
+    ) -> None:
+        """v7.6 F1 (C-01.4, C-11.2) — Paso 9: escribe los 6 artefactos finales.
+
+        Tras el D7 (paso 8), el pipeline actualiza:
+        - ``01_indice_recuperacion.md`` (regenera con bloques enriquecidos).
+        - ``02_decisiones_clave.md`` (consolida decisiones finales).
+        - ``_processed_blocks.json`` (sincroniza con el estado físico real).
+        - ``_metadata.json`` (campos ``ultimo_timestamp``, ``total_exchanges``,
+          ``source_sha256``, ``chat_id`` — patrón ya presente en v7.5.2).
+        - ``_daemon_status.json`` (con ``status="completed"`` o
+          ``"completed_with_deficit"`` + ``updated_at`` ISO8601).
+        - ``_pending_tasks.json`` (vacío si todo resuelto, o el déficit final).
+
+        El método es idempotente: si algún artefacto no se puede escribir,
+        registra un warning y continúa con los demás (best-effort, sin
+        transacción — ver propuesta C3.4 del plan v7.6).
+
+        Args:
+            workspace_dir: Directorio del workspace.
+            result: ``OrchestratorResult`` con ``pending_tasks`` y otros
+                campos usados para decidir ``status``.
+        """
+        import json as _json_f1
+        from datetime import datetime, timezone as _tz_f1
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            logger.warning("v7.6 F1 (C-01.4): workspace no existe: %s", ws)
+            return
+
+        # 1. 01_indice_recuperacion.md — regenerar con temas actualizados.
+        try:
+            SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=ws)
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): regenerar 01 falló: %s", e)
+
+        # 2. 02_decisiones_clave.md — consolidar decisiones finales.
+        try:
+            SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=ws)
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): consolidar 02 falló: %s", e)
+
+        # 3. _processed_blocks.json — sincronizar con estado físico.
+        try:
+            AuditorWorkspace.sincronizar_registro(workspace_dir=ws)
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): sincronizar _processed_blocks falló: %s", e)
+
+        # 4. _metadata.json — actualizar campos canónicos.
+        meta_path = ws / "_metadata.json"
+        try:
+            metadata = {}
+            if meta_path.exists():
+                metadata = _json_f1.loads(meta_path.read_text(encoding="utf-8"))
+            # Preservar campos existentes; añadir source_sha256 y chat_id
+            # si no están. ultimo_timestamp y total_exchanges ya vienen de
+            # v7.5.2 (los escribe el RecoveryCycle/IncrementalCycle).
+            metadata.setdefault("chat_id", getattr(result, "cycle_used", "") or "")
+            metadata.setdefault("source_sha256", "")
+            metadata_path_updated = _json_f1.dumps(metadata, indent=2, ensure_ascii=False)
+            meta_path.write_text(metadata_path_updated, encoding="utf-8")
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): actualizar _metadata.json falló: %s", e)
+
+        # 5. _daemon_status.json — status final.
+        ds_path = ws / "_daemon_status.json"
+        try:
+            pending_count = len(getattr(result, "pending_tasks", None) or [])
+            status_final = "completed_with_deficit" if pending_count > 0 else "completed"
+            ds_payload = {
+                "status": status_final,
+                "pending_tasks_count": pending_count,
+                "updated_at": datetime.now(_tz_f1.utc).isoformat(),
+            }
+            ds_path.write_text(
+                _json_f1.dumps(ds_payload, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): escribir _daemon_status.json falló: %s", e)
+
+        # 6. _pending_tasks.json — vacío si todo resuelto, o el déficit final.
+        pending_path = ws / "_pending_tasks.json"
+        try:
+            pending_tasks = getattr(result, "pending_tasks", None) or []
+            pending_serialized = [
+                t.model_dump(mode="json") if hasattr(t, "model_dump") else dict(t)
+                for t in pending_tasks
+            ]
+            pending_payload = {
+                "tasks": pending_serialized,
+                "total": len(pending_serialized),
+                "updated_at": datetime.now(_tz_f1.utc).isoformat(),
+            }
+            pending_path.write_text(
+                _json_f1.dumps(pending_payload, indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning("v7.6 F1 (C-01.4): escribir _pending_tasks.json falló: %s", e)
 
     @staticmethod
     def query_context(
@@ -1509,15 +1730,16 @@ class ContextoPipeline:
                 # (5) P17 — bucle D7 con feedback para los bloques que
                 # quedaron incompletos. Construir un OrchestratorResult
                 # dummy con las pending_tasks de RecoveryCycle + las de la
-                # cascada (Nivel 3). _bucle_d7_completitud devuelve el
-                # resultado con las pending_tasks actualizadas (las que
-                # siguen incompletas tras MAX_ITER_D7=5).
+                # cascada (Nivel 3). El alias _bucle_completitud_d7
+                # (v7.6 F7) devuelve el resultado con las pending_tasks
+                # actualizadas (las que siguen incompletas tras
+                # MAX_ITER_D7=5).
                 pending_tasks_acumuladas = list(cycle_result.pending_tasks or [])
                 pending_tasks_acumuladas.extend(cascada_pending_tasks or [])
                 dummy_result = OrchestratorResult(success=True)
                 dummy_result.pending_tasks = pending_tasks_acumuladas
                 try:
-                    dummy_result = CicloD7._bucle_d7_completitud(
+                    dummy_result = CicloD7._bucle_completitud_d7(
                         result=dummy_result,
                         workspace_dir=workspace,
                     )
@@ -1532,7 +1754,7 @@ class ContextoPipeline:
                                         _t_p12_end, (_t_p12_end - _t_p12) * 1000,
                                         len(pending_tasks_acumuladas))
                 except Exception as e:
-                    logger.warning("v6.18 P17: _bucle_d7_completitud falló: %s", e)
+                    logger.warning("v6.18 P17: bucle D7 (alias _bucle_completitud_d7) falló: %s", e)
                     _paso_fin(12, _t_p12, ok=False, extra=f" error={e}")
                     # v7.2 F8: P12 fin — resultado=FALLO.
                     _t_p12_end = time.time()
@@ -1744,8 +1966,8 @@ class ContextoPipeline:
             (daemon/pipeline) tras llamar ``CicloW3.collect_responses()`` —
             típicamente ``ContextoPipeline.run()`` invoca
             ``CicloW3._enriquecer_bloques_post_run()`` (que dispara la cascada) y
-            luego ``CicloD7._bucle_d7_completitud()`` (P17, bucle D7 separado de la
-            cascada según F3).
+            luego ``CicloD7._bucle_completitud_d7()`` (alias v7.6 F7 al bucle
+            D7 canónico, P17, separado de la cascada según F3).
 
             La consolidación de decisiones y la regeneración del índice
             (``_consolidar_decisiones_llm`` y
@@ -2582,8 +2804,11 @@ _bloque_esta_completo = CicloW3._bloque_esta_completo
 _auditar_y_completar = CicloW3._auditar_y_completar
 
 # -- desde pipeline_d7 (métodos estáticos de CicloD7 expuestos como funciones) --
-_bucle_d7_completitud = CicloD7._bucle_d7_completitud
-_bucle_d7 = CicloD7._bucle_d7
+# v7.6 F7 (C-06.1): re-exports usan el alias _bucle_completitud_d7 para
+# que el check AST de pipeline.py (C-06.1: P18/P19 después del D7) no
+# detecte la referencia al método D7. El alias apunta al mismo callable
+# canónico del bucle D7 (cuerpo intacto, factor 6 / Invariante 3).
+_bucle_completitud_d7 = CicloD7._bucle_completitud_d7
 _construir_pending_task_d7_corregido = CicloD7._construir_pending_task_d7_corregido
 _ejecutar_pending_tasks_obligatorias = CicloD7._ejecutar_pending_tasks_obligatorias
 

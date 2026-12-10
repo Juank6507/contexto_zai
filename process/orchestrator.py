@@ -181,12 +181,24 @@ class Orchestrator:
         # v7.3 A5: si la auditoría falla, NO continúa silenciosamente.
         # Comunica al usuario y deja que el usuario decida continuar/abortar.
         auditoria_fallo = None
+        # v7.6 F2 (C-02.1) — Paso 1: capturar pending_tasks de la auditoría
+        # inicial (P4) para propagarlas a ``result.pending_tasks`` tras el
+        # ciclo. Antes de v7.6, las pending_tasks se escribían en
+        # ``_pending_tasks.json`` pero no viajaban en el OrchestratorResult,
+        # impidiendo que el W3 #1 (paso 4) las consumiera.
+        audit_pending_tasks: list = []
         try:
             from contexto_zai.pipeline import AuditorWorkspace
             audit = AuditorWorkspace.auditar_completitud(self._workspace_dir)
             logger.info(
                 "v6.13 P4: Auditoría integral: %d completos, %d incompletos, metadata_valida=%s",
                 len(audit["completos"]), len(audit["incompletos"]), audit["metadata_valida"],
+            )
+            # v7.6 F2 (C-02.1): capturar pending_tasks para propagar.
+            audit_pending_tasks = list(audit.get("pending_tasks", []) or [])
+            logger.info(
+                "v7.6 F2 (C-02): P4 detectó %d pending_task(s) — se propagarán al result.",
+                len(audit_pending_tasks),
             )
         except Exception as e:
             auditoria_fallo = str(e)
@@ -284,6 +296,27 @@ class Orchestrator:
         # Ahora corre en pipeline.run() como P15+P16, DESPUÉS de P14
         # (enriquecimiento) y ANTES de P18 (_consolidar_decisiones_llm).
         # Ver pipeline.py:ContextoPipeline.run().
+
+        # v7.6 F2 (C-02.1) — Paso 1: propagar pending_tasks de la auditoría
+        # inicial (P4) al result. El W3 #1 (paso 4) las consume. Deduplica
+        # por ``task_id`` para no duplicar tareas que ya vienen del ciclo.
+        # --- Paso 1: Auditoría inicial (C-02 propagación) ---
+        if audit_pending_tasks:
+            existing_ids = {
+                getattr(t, "task_id", "") or ""
+                for t in (result.pending_tasks or [])
+            }
+            for task in audit_pending_tasks:
+                tid = getattr(task, "task_id", "") or ""
+                if tid and tid in existing_ids:
+                    continue
+                result.pending_tasks.append(task)
+                existing_ids.add(tid)
+            logger.info(
+                "v7.6 F2 (C-02): propagadas %d pending_task(s) de P4 a result.pending_tasks "
+                "(total en result: %d).",
+                len(audit_pending_tasks), len(result.pending_tasks),
+            )
 
         return result
 

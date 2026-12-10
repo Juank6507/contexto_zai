@@ -3774,6 +3774,32 @@ Lo que ya funciona NO se toca. Los cambios son quirúrgicos en tres puntos del p
 
 ## Notas finales
 
+---
+
+# Planes v6.14 a v7.5.2 — Resumen ejecutivo
+
+> Actualizado el 2026-12-08. Los planes v6.14 a v7.5.2 existen como archivos individuales en `Documentos/plan_refactorizacion_v{X}.md`.
+
+| Versión | Fecha | Líneas | Propósito | Archivo |
+|---|---|---|---|---|
+| v6.14 | 2026-11-02 | — | Reorganación pipeline 19 pasos | `plan_v6.14.md` |
+| v6.15 | 2026-11-02 | — | ProgressMonitor + arnés 3 niveles | `plan_v6.15.md` |
+| v6.16 | 2026-11-03 | — | Reempaquetado v6.12 (clon limpio) | `plan_v6.16.md` |
+| v6.17 | 2026-11-03 | — | Fixes de los 8 problemas de v6.18 | `plan_v6.17.md` |
+| v6.18 | 2026-11-15 | — | Identidad del workspace | `plan_v6.18.md` |
+| v6.19 | 2026-11-15 | — | Arquitectura del pipeline + autonomía | `plan_v6.19.md` |
+| v6.20 | 2026-11-21 | — | Cierre formal v6.19 | `plan_v6.20.md` |
+| v7.0 | 2026-11-21 | — | Modularización + abstracción plataforma | `plan_v7.0.md` |
+| v7.1 | 2026-11-22 | — | F2 + F5 + F6 + auditoría completa | `plan_v7.1.md` |
+| v7.1.1 | 2026-11-30 | — | 7 bugs B1-B7 del daemon | `plan_v7.1.1.md` |
+| v7.2 | 2026-12-02 | — | 10 items: cascada, placeholders, auditoría, 4 opciones, log | `plan_v7.2.md` |
+| v7.3 | 2026-12-04 | — | 5 acuerdos A1-A5 | `plan_v7.3.md` |
+| v7.4 | 2026-12-04 | — | Unificación pipeline-run + elegir-opcion | `plan_v7.4.md` |
+| v7.5 | 2026-12-06 | 500 | Reestructuración D1-D10 (8 fases) | `plan_v7.5.md` |
+| v7.5.2 | 2026-12-08 | 519 | 4 fixes D1-D4 (5 fases F1-F5) | `plan_v7.5.2.md` |
+
+**Versión vigente:** v7.5.2 (commit `d1f348a`).
+
 - Este documento fue generado el 2025-01-09 consolidando las 6 versiones
   históricas iniciales de plan del proyecto CZAI.
 - Actualizado el 2026-10-10 con las 9 versiones v6.5 → v6.9, reconstruidas

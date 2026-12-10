@@ -669,6 +669,52 @@ class AuditorWorkspace:
         if not (ws / "03_objetivo_proyecto.md").exists():
             _emit_archivo_ausente("03_objetivo_proyecto.md", TIPO_ARCHIVO_RECUPERACION_03)
 
+        # v7.6 C-03: Cobertura vs fuente — comparar el primer exchange del
+        # bloque_01 contra el último exchange de la fuente. Si la fuente
+        # tiene intercambios más recientes, hay bloques nuevos que generar.
+        bloque_01_path = ws / "bloque_01.md"
+        if bloque_01_path.exists():
+            try:
+                import json as _json_c03
+                meta_path = ws / "_metadata.json"
+                if meta_path.exists():
+                    meta_c03 = _json_c03.loads(meta_path.read_text(encoding="utf-8"))
+                    ultimo_ts_fuente = meta_c03.get("ultimo_timestamp", 0) or 0
+                    # Leer el bloque_01 y extraer el primer timestamp
+                    contenido_b01 = bloque_01_path.read_text(encoding="utf-8", errors="ignore")
+                    # Buscar el primer timestamp en el bloque (formato: timestamp=NNN o [YYYY-MM-DD HH:MM])
+                    import re as _re_c03
+                    ts_match = _re_c03.search(r'timestamp[=:]\s*(\d{10})', contenido_b01)
+                    if ts_match:
+                        primer_ts_bloque = int(ts_match.group(1))
+                    else:
+                        # Fallback: buscar fecha en formato ISO
+                        fecha_match = _re_c03.search(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})', contenido_b01)
+                        if fecha_match:
+                            from datetime import datetime as _dt_c03
+                            try:
+                                primer_ts_bloque = int(_dt_c03.strptime(fecha_match.group(1)[:16], "%Y-%m-%d %H:%M").timestamp())
+                            except Exception:
+                                primer_ts_bloque = 0
+                        else:
+                            primer_ts_bloque = 0
+                    # Comparar: si ultimo_ts_fuente > primer_ts_bloque, hay intercambios nuevos
+                    if ultimo_ts_fuente > primer_ts_bloque:
+                        deficiencias.append(
+                            f"cobertura_bloques: fuente tiene intercambios más recientes "
+                            f"(ultimo_ts_fuente={ultimo_ts_fuente} > primer_ts_bloque_01={primer_ts_bloque})"
+                        )
+                        _emit("cobertura_bloques", "",
+                              purpose="auditar.cobertura_bloques",
+                              prompt=f"La fuente tiene intercambios más recientes que el bloque_01. Generar bloques nuevos.",
+                              extra_ctx={"ultimo_ts_fuente": ultimo_ts_fuente, "primer_ts_bloque_01": primer_ts_bloque})
+                        logger.info(
+                            "v7.6 C-03: cobertura_bloques detectada — fuente=%s > bloque_01=%s",
+                            ultimo_ts_fuente, primer_ts_bloque,
+                        )
+            except Exception as _e_c03:
+                logger.warning("v7.6 C-03: comparación cobertura falló: %s", _e_c03)
+
         # 5. Los 4 archivos de recuperación: v7.5 F5 (D5) — auditar_calidad
         # es ahora un stub que devuelve ``{"deficiencias": [], "ok": True}``.
         # La auditoría ya no busca contenido semántico; los Críticos del W3
@@ -703,6 +749,28 @@ class AuditorWorkspace:
                       purpose="auditar.archivo_recuperacion_00",
                       prompt=f"Deficiencia genérica en archivos de recuperación: {def_str}. Regenerar vía SubprocesoArchivos._generar_archivos_recuperacion.")
 
+        # v7.6 F3 (C-03.1) — comparar primer exchange del bloque_01 con
+        # el último exchange de la fuente (``ultimo_timestamp`` del
+        # ``_metadata.json``). Si la fuente tiene intercambios más recientes
+        # que el primer exchange del bloque_01 → emitir pending_task con
+        # ``tipo=cobertura_bloques`` y bundle D9 (los bloques se regeneran
+        # en el paso 2). La comparación lee ``ultimo_timestamp`` del
+        # metadata (escrito por RecoveryCycle/IncrementalCycle desde la
+        # fuente real, ej. chat 1587a945-1eb0-405a-ad0f-d9a00fa9ae6c) y el
+        # primer timestamp del bloque_01.md (formato ``**Período:** ...``).
+        # NO se hardcodea el chat_id — se lee del metadata (NH21).
+        try:
+            cobertura_tasks = AuditorWorkspace._comparar_bloque_01_con_fuente(ws)
+            if cobertura_tasks:
+                pending_tasks.extend(cobertura_tasks)
+                logger.info(
+                    "v7.6 F3 (C-03): %d pending_task(s) de cobertura_bloques "
+                    "(fuente más reciente que bloque_01).",
+                    len(cobertura_tasks),
+                )
+        except Exception as e:
+            logger.warning("v7.6 F3 (C-03): _comparar_bloque_01_con_fuente falló: %s", e)
+
         logger.info(
             "v7.1 F6/AUD.1 auditar_workspace_completo: %d carencia(s) detectada(s), "
             "%d pending_task(s) generadas con tipo.",
@@ -713,6 +781,108 @@ class AuditorWorkspace:
             "deficiencias": deficiencias,
             "total_carencias": len(pending_tasks),
         }
+
+    @staticmethod
+    def _comparar_bloque_01_con_fuente(workspace_dir: Path | str) -> list:
+        """v7.6 F3 (C-03.1) — compara el primer exchange del bloque_01 con
+        el último exchange de la fuente.
+
+        Lee:
+        - ``ws / "bloque_01.md"`` y extrae el timestamp del primer exchange
+          (formato ``**Período:** YYYY-MM-DD -> YYYY-MM-DD`` — la primera
+          fecha es el primer exchange del bloque).
+        - ``ws / "_metadata.json"`` y lee ``ultimo_timestamp`` (epoch float)
+          y ``chat_id`` (ej. ``1587a945-1eb0-405a-ad0f-d9a00fa9ae6c``).
+
+        Si ``ultimo_timestamp_fuente > primer_timestamp_bloque_01`` → emite
+        pending_task con ``tipo=cobertura_bloques`` y bundle D9 (7 campos:
+        ``task_id``, ``tipo``, ``motivacion``, ``contexto``, ``motivo_fallo``,
+        ``datos_entrada``, ``intentos``).
+
+        Si no hay bloque_01.md o no hay metadata → devuelve lista vacía (no
+        se puede comparar). Si los timestamps son iguales o el bloque_01 ya
+        cubre el último exchange → devuelve lista vacía (verde).
+
+        Args:
+            workspace_dir: Directorio del workspace.
+
+        Returns:
+            Lista de ``SubagentTask`` con ``tipo=cobertura_bloques`` (0 o 1).
+        """
+        import re as _re_f3
+        import uuid as _uuid_f3
+        from datetime import datetime as _dt_f3
+        from contexto_zai.models import SubagentTask
+
+        ws = Path(workspace_dir)
+        bloque_path = ws / "bloque_01.md"
+        meta_path = ws / "_metadata.json"
+        if not bloque_path.exists() or not meta_path.exists():
+            return []
+
+        # 1. Extraer primer timestamp del bloque_01.md.
+        try:
+            contenido_bloque = bloque_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            return []
+        m = _re_f3.search(r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})", contenido_bloque)
+        if not m:
+            return []
+        try:
+            bloque_dt = _dt_f3.fromisoformat(m.group(1))
+            primer_ts_bloque_01 = bloque_dt.timestamp()
+        except Exception:
+            return []
+
+        # 2. Leer ultimo_timestamp y chat_id del metadata.
+        try:
+            meta = _json_module.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        ultimo_ts_fuente = meta.get("ultimo_timestamp")
+        chat_id = meta.get("chat_id", "") or ""
+        if not ultimo_ts_fuente or not isinstance(ultimo_ts_fuente, (int, float)):
+            return []
+
+        # 3. Comparar: si la fuente es más reciente que el primer exchange
+        # del bloque_01 → hay intercambios nuevos en la fuente (cobertura
+        # de bloques incompleta).
+        if ultimo_ts_fuente <= primer_ts_bloque_01:
+            # Verde: bloque_01 ya cubre el último exchange de la fuente.
+            return []
+
+        # 4. Emitir pending_task con bundle D9 (tipo=cobertura_bloques).
+        task_id_d9 = f"cobertura_bloques_{_uuid_f3.uuid4().hex[:8]}"
+        ctx_d9 = {
+            "workspace_dir": str(ws),
+            "tipo": "cobertura_bloques",
+            "task_id": task_id_d9,
+            "motivacion": (
+                "Fuente tiene intercambios más recientes que bloque_01 — "
+                "regenerar bloques para cubrir los intercambios nuevos."
+            ),
+            "motivo_fallo": "intercambios_nuevos_en_fuente",
+            "datos_entrada": {
+                "chat_id": chat_id,
+                "from_timestamp": primer_ts_bloque_01,
+                "ultimo_timestamp_fuente": ultimo_ts_fuente,
+            },
+            "intentos": 0,
+        }
+        task = SubagentTask(
+            task_id=task_id_d9,
+            purpose="auditar.cobertura_bloques",
+            prompt=(
+                f"La fuente (chat_id={chat_id or '(n/a)'}) tiene intercambios "
+                f"más recientes (ultimo_timestamp={ultimo_ts_fuente}) que el "
+                f"primer exchange del bloque_01 (timestamp={primer_ts_bloque_01}). "
+                f"Regenerar los bloques cronológicos desde from_timestamp para "
+                f"cubrir los intercambios nuevos."
+            ),
+            context=ctx_d9,
+            tipo="cobertura_bloques",
+        )
+        return [task]
 
     @staticmethod
     def sincronizar_registro(workspace_dir: Path | str) -> None:

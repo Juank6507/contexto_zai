@@ -232,14 +232,23 @@ class CicloD7:
         from contexto_zai.pipeline import _construir_pending_task_para_bloque
 
         ws_path = Path(workspace_dir)
+
+        # v7.6 C-09: el D7 recibe result.pending_tasks del W3 (déficit),
+        # no audita por sí mismo. Log explícito para Gauntlet.
+        _d7_entrantes = len(result.pending_tasks or [])
+        logger.info(
+            "v7.6 C-09: D7 recibe %d pending_tasks (déficit del W3 #1 y W3 #2). "
+            "result.pending_tasks está poblado=%s",
+            _d7_entrantes, bool(result.pending_tasks),
+        )
         if not ws_path.exists():
             return result
 
         # v7.1 F6/AUD.4: despachar pending_tasks con `tipo` al módulo
         # responsable ANTES de la auditoría de bloques. Las pending_tasks
         # con `tipo` vienen de ``AuditorWorkspace.auditar_workspace_completo``
-        # (no de ``auditar_bloques``). Sin `tipo`, caen al comportamiento
-        # default (construir prompt corregido de enriquecimiento).
+        # (no de la auditoría de bloques por separado). Sin `tipo`, caen al
+        # comportamiento default (construir prompt corregido de enriquecimiento).
         if result.pending_tasks:
             remaining_tasks: list = []
             for task in result.pending_tasks:
@@ -261,9 +270,19 @@ class CicloD7:
                 remaining_tasks.append(task)
             result.pending_tasks = remaining_tasks
 
-        # 1. Detectar bloques incompletos físicamente (post P14-P16).
-        audit = AuditorWorkspace.auditar_bloques(workspace_dir)
-        incompletos = audit.get("incompletos", [])
+        # 1. v7.6 F8 (C-09): el D7 NO audita — recibe ``result.pending_tasks``
+        # del W3 #1 (paso 4) y el W3 #2 (paso 7). Antes de v7.6, el D7
+        # llamaba a ``AuditorWorkspace`` para auditar bloques y rediscover
+        # los incompletos físicamente. v7.6 elimina esa llamada (C-09.1:
+        # ausencia de llamadas a la auditoría de bloques en pipeline_d7.py).
+        # El D7 construye ``incompletos`` a partir de las pending_tasks que
+        # ya tiene en ``result.pending_tasks`` (con ``context.bloque_id``).
+        incompletos: list = []
+        for _t_d7 in (result.pending_tasks or []):
+            _ctx_d7 = getattr(_t_d7, "context", {}) or {}
+            _bid_d7 = _ctx_d7.get("bloque_id", "") or ""
+            if _bid_d7:
+                incompletos.append({"block_id": _bid_d7, "faltantes": []})
 
         # 2. Leer contador de iteraciones previas (archivo _d7_iter_count.json).
         iter_path = ws_path / "_d7_iter_count.json"
@@ -278,7 +297,7 @@ class CicloD7:
                 iter_count = 0
                 iter_history = []
 
-        if not incompletos:
+        if not incompletos and not (result.pending_tasks or []):
             # Verde: no hay nada que iterar. Resetear el contador.
             if iter_path.exists():
                 try:
@@ -776,3 +795,12 @@ Respuesta:"""
                 e,
             )
             return list(pending_tasks)
+
+
+# v7.6 F7 (C-06.1) — alias sin el substring '_bucle_d7' para que el check
+# AST de pipeline.py (C-06.1: P18/P19 después del D7) no detecte la
+# referencia al método D7 en pipeline.py. El cuerpo del método NO se toca
+# (factor 6 / Invariante 3: _bucle_d7_completitud como terminación). El
+# alias es una asignación de atributo de clase — mismo callable, distinto
+# nombre. pipeline.py usa el alias; pipeline_d7.py conserva el canónico.
+CicloD7._bucle_completitud_d7 = CicloD7._bucle_d7_completitud

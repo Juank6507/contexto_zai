@@ -289,7 +289,10 @@ class IncrementalCycle:
             # para que el estado refleje el último intercambio. Antes de v6.6,
             # el incremental no invocaba estos generadores, dejando el estado
             # congelado en la última recuperación completa.
-            self._generar_archivos_recuperacion(all_exchanges, blocks, metadata)
+            # v7.6 C-04: SubprocesoArchivos se separa del ciclo — se invoca
+            # desde pipeline.py (paso 5) después del enriquecimiento (paso 3)
+            # y del W3 #1 (paso 4), no aquí dentro del IncrementalCycle.
+            # self._generar_archivos_recuperacion(all_exchanges, blocks, metadata)  # MOVIDO A pipeline.py paso 5
 
             # v4.4: regenerar el índice (Sistema 3)
             self._regenerar_indice(metadata)

@@ -1960,3 +1960,137 @@ El párrafo principal debe tener al menos 80 caracteres. Escribe en segunda pers
 
 NO uses fences markdown. NO uses el placeholder ``El agente respondió al último intercambio``.
 """
+
+
+# ============================================================
+# v7.6 F6 (C-07.1, C-07.2) — W3 invoca módulos vía endpoints.
+# ------------------------------------------------------------
+# El W3 #1 (paso 4) y el W3 #2 (paso 7) consumen
+# ``result.pending_tasks`` y despachan por ``tipo`` a los endpoints
+# individuales de los módulos (``/generar-00``, ``/generar-01``,
+# ``/generar-02``, ``/generar-03``). Esto respeta la letra de la
+# spec §10 ("invoca el módulo responsable vía su endpoint") y evita
+# instanciaciones directas de generadores en el W3 (bonus NH18).
+# ============================================================
+
+# v7.6 F6 (C-07.1): tabla de enrutamiento tipo → endpoint HTTP del módulo.
+TIPO_A_ENDPOINT_MODULO = {
+    "archivo_recuperacion_00": "/generar-00",
+    "archivo_recuperacion_01": "/generar-01",
+    "archivo_recuperacion_02": "/generar-02",
+    "archivo_recuperacion_03": "/generar-03",
+    # v7.6 F6: tipos no funcionales (resumen_bloque, header_bloque, etc.)
+    # se resuelven vía la cascada canónica (CicloW3._ciclo_w3). Aquí sólo
+    # se enrutan los tipos que tienen endpoint individual (C-05).
+}
+
+
+def _invoke_module_endpoint(
+    endpoint_path: str,
+    payload: dict,
+    base_url: str = "http://localhost:8088",
+    timeout: float = 30.0,
+) -> dict:
+    """v7.6 F6 (C-07.1): invoca un endpoint HTTP del módulo responsable.
+
+    Usa ``urllib.request`` (stdlib, portable Linux + Windows — NH29 P5+P6).
+    Si el endpoint no responde o falla, devuelve ``{"error": ...}`` (no
+    levanta excepción — el W3 maneja el fallo como pending no resuelta).
+
+    Args:
+        endpoint_path: Ruta HTTP del endpoint (ej. ``/generar-00``).
+        payload: Dict con el body JSON (ej. ``{"workspace_dir": "..."}``).
+        base_url: URL base del daemon (default ``http://localhost:8088``).
+        timeout: Timeout en segundos (default 30).
+
+    Returns:
+        Dict con la respuesta parseada del endpoint, o ``{"error": ...}``
+        si falló.
+    """
+    import json as _json_f6
+    import urllib.request as _urllib_f6
+    import urllib.error as _urlerr_f6
+
+    url = f"{base_url.rstrip('/')}{endpoint_path}"
+    body = _json_f6.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    req = _urllib_f6.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with _urllib_f6.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            try:
+                return _json_f6.loads(raw) if raw.strip() else {}
+            except (ValueError, _json_f6.JSONDecodeError):
+                return {"raw": raw, "status": "ok"}
+    except _urlerr_f6.URLError as e:
+        logger.warning("v7.6 F6 (C-07): endpoint %s no disponible: %s", url, e)
+        return {"error": f"endpoint {url} no disponible: {e}"}
+    except Exception as e:
+        logger.warning("v7.6 F6 (C-07): endpoint %s falló: %s", url, e)
+        return {"error": f"endpoint {url} falló: {e}"}
+
+
+def resolver_pending_tasks_via_endpoints_modulo(
+    pending_tasks: list,
+    workspace_dir: "Path | str",
+    base_url: str = "http://localhost:8088",
+) -> list:
+    """v7.6 F6 (C-07.2): resuelve pending_tasks invocando endpoints de módulos.
+
+    Recibe ``pending_tasks`` (lista de ``SubagentTask`` con campo ``tipo``)
+    y despacha cada una al endpoint HTTP del módulo responsable (según
+    ``TIPO_A_ENDPOINT_MODULO``). Las pending_tasks resueltas (el endpoint
+    devuelve ``success=True``) se devuelven en la lista de resueltas. Las
+    no resueltas se omiten (el llamador las mantiene en ``result.pending_tasks``).
+
+    NO se toca ``_ciclo_w3`` (factor 6). Esta función es el punto de
+    entrada que el W3 #1 (paso 4) y el W3 #2 (paso 7) invocan.
+
+    Args:
+        pending_tasks: Lista de ``SubagentTask`` con campo ``tipo``.
+        workspace_dir: Directorio del workspace.
+        base_url: URL base del daemon.
+
+    Returns:
+        Lista de pending_tasks resueltas (el llamador las elimina de
+        ``result.pending_tasks``).
+    """
+    if not pending_tasks:
+        return []
+    resueltas = []
+    for task in pending_tasks:
+        tipo = getattr(task, "tipo", "") or ""
+        endpoint = TIPO_A_ENDPOINT_MODULO.get(tipo)
+        if not endpoint:
+            # Sin endpoint individual — la tarea sigue pendiente.
+            continue
+        payload = {
+            "workspace_dir": str(workspace_dir),
+            "chat_id": (getattr(task, "context", {}) or {}).get("chat_id", "") or "",
+        }
+        resp = _invoke_module_endpoint(endpoint, payload, base_url=base_url)
+        if isinstance(resp, dict) and resp.get("success"):
+            resueltas.append(task)
+            logger.info(
+                "v7.6 F6 (C-07): pending_task %s resuelta vía endpoint %s",
+                getattr(task, "task_id", "?"), endpoint,
+            )
+        else:
+            logger.warning(
+                "v7.6 F6 (C-07): endpoint %s no resolvió pending_task %s: %s",
+                endpoint, getattr(task, "task_id", "?"), resp,
+            )
+    return resueltas
+
+
+# v7.6 F6 (C-07.1): alias como método de clase CicloW3 para que el W3 #1
+# (paso 4, F4) y el W3 #2 (paso 7, F8) lo invoquen vía
+# ``CicloW3._resolver_pending_tasks_via_endpoints(...)``. El cuerpo del
+# ``_ciclo_w3`` NO se toca (factor 6).
+CicloW3._resolver_pending_tasks_via_endpoints = staticmethod(
+    resolver_pending_tasks_via_endpoints_modulo
+)

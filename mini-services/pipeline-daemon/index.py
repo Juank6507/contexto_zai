@@ -158,6 +158,24 @@ class PipelineDaemonServer:
                 if self.path == "/generar-archivos":
                     self._send_json(server_self._handle_generar_archivos(body))
                     return
+                # v7.6 F5 (C-05.1, C-05.2, C-05.3, C-05.4): endpoints
+                # individuales para generar 00, 01, 02, 03 por separado.
+                # El W3 #1 (paso 4) y el W3 #2 (paso 7) los invocan vía
+                # ``_invoke_module_endpoint`` (F6) para resolver
+                # pending_tasks individuales sin regenerar los demás
+                # archivos (C-10).
+                if self.path == "/generar-00":
+                    self._send_json(server_self._handle_generar_00(body))
+                    return
+                if self.path == "/generar-01":
+                    self._send_json(server_self._handle_generar_01(body))
+                    return
+                if self.path == "/generar-02":
+                    self._send_json(server_self._handle_generar_02(body))
+                    return
+                if self.path == "/generar-03":
+                    self._send_json(server_self._handle_generar_03(body))
+                    return
                 # v7.4: endpoint para que el Director elija una de las 4 opciones
                 # cuando el Flujo 3 (workspace existe + chat_id no coincide) lo
                 # requiera. El Orchestrator.activate() devuelve opciones; este
@@ -317,6 +335,61 @@ class PipelineDaemonServer:
         except Exception as e:
             log.exception("generar_archivos falló")
             return {"error": f"generar_archivos falló: {e}"}
+
+    def _handle_generar_00(self, body: dict) -> dict:
+        """v7.6 F5 (C-05.1): POST /generar-00 → genera sólo 00_estado_actual.md."""
+        workspace_dir = body.get("workspace_dir", "") or str(WORKSPACE_DIR)
+        chat_id = body.get("chat_id", "")
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            result = SubprocesoArchivos._generar_00(
+                workspace_dir=workspace_dir, chat_id=chat_id,
+            )
+            if not isinstance(result, dict):
+                return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+            return result
+        except Exception as e:
+            log.exception("generar-00 falló")
+            return {"error": f"generar-00 falló: {e}"}
+
+    def _handle_generar_01(self, body: dict) -> dict:
+        """v7.6 F5 (C-05.2): POST /generar-01 → genera sólo 01_indice_recuperacion.md."""
+        workspace_dir = body.get("workspace_dir", "") or str(WORKSPACE_DIR)
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            result = SubprocesoArchivos._generar_01(workspace_dir=workspace_dir)
+            if not isinstance(result, dict):
+                return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+            return result
+        except Exception as e:
+            log.exception("generar-01 falló")
+            return {"error": f"generar-01 falló: {e}"}
+
+    def _handle_generar_02(self, body: dict) -> dict:
+        """v7.6 F5 (C-05.3): POST /generar-02 → genera sólo 02_decisiones_clave.md."""
+        workspace_dir = body.get("workspace_dir", "") or str(WORKSPACE_DIR)
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            result = SubprocesoArchivos._generar_02(workspace_dir=workspace_dir)
+            if not isinstance(result, dict):
+                return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+            return result
+        except Exception as e:
+            log.exception("generar-02 falló")
+            return {"error": f"generar-02 falló: {e}"}
+
+    def _handle_generar_03(self, body: dict) -> dict:
+        """v7.6 F5 (C-05.4): POST /generar-03 → genera sólo 03_objetivo_proyecto.md."""
+        workspace_dir = body.get("workspace_dir", "") or str(WORKSPACE_DIR)
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            result = SubprocesoArchivos._generar_03(workspace_dir=workspace_dir)
+            if not isinstance(result, dict):
+                return {"error": "resultado inesperado (no es dict)", "raw": str(result)}
+            return result
+        except Exception as e:
+            log.exception("generar-03 falló")
+            return {"error": f"generar-03 falló: {e}"}
 
     def _handle_pipeline_run(self, body: dict) -> dict:
         """POST /pipeline-run → invoca pipeline.run() (unificado, 3 fuentes).
