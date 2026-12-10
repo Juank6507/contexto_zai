@@ -435,11 +435,11 @@ class ContextoPipeline:
                         getattr(t, "task_id", "") or ""
                         for t in (result.pending_tasks or [])
                     }
-                    for _t_p16 in _p16_pending:
-                        _tid_p16 = getattr(_t_p16, "task_id", "") or ""
+                    for _pt16 in _p16_pending:
+                        _tid_p16 = getattr(_pt16, "task_id", "") or ""
                         if _tid_p16 and _tid_p16 in _existing_ids_p16:
                             continue
-                        result.pending_tasks.append(_t_p16)
+                        result.pending_tasks.append(_pt16)
                         _existing_ids_p16.add(_tid_p16)
                     logger.info(
                         "v7.6 F2 (C-02): P16 propagó %d pending_task(s) a result.pending_tasks "

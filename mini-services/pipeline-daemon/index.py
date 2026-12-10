@@ -55,14 +55,23 @@ logging.basicConfig(
 log = logging.getLogger("pipeline-daemon")
 
 # v7.5 D10 (C-10): RotatingFileHandler dedicado para serve.log (max 10MB, 3 backups).
+# v7.6.1 Bug 2 fix: un solo handler para root y pipeline_pasos, sin duplicación.
 from logging.handlers import RotatingFileHandler as _RotatingFileHandler
 _serve_log_path = Path(__file__).parent / "serve.log"
 _rotate_handler = _RotatingFileHandler(
     _serve_log_path, maxBytes=10_000_000, backupCount=3, encoding="utf-8",
 )
 _rotate_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
-logging.getLogger().addHandler(_rotate_handler)
-logging.getLogger("pipeline_pasos").addHandler(_rotate_handler)
+# Eliminar handlers previos del root logger (basicConfig añade uno a stdout).
+_root_logger = logging.getLogger()
+for _h in list(_root_logger.handlers):
+    _root_logger.removeHandler(_h)
+_root_logger.addHandler(_rotate_handler)
+_stdout_handler = logging.StreamHandler(sys.stdout)
+_stdout_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+_root_logger.addHandler(_stdout_handler)
+# pipeline_pasos propaga al root logger (no añadir handler propio — evita duplicados).
+logging.getLogger("pipeline_pasos").propagate = True
 log.info("v7.5 D10: RotatingFileHandler instalado en %s (max 10MB, 3 backups)", _serve_log_path)
 
 
@@ -692,11 +701,23 @@ def main() -> int:
                 chat_label="daemon",
                 workspace_dir=WORKSPACE_DIR,
             )
-            log.info("v7.5 D6: pipeline completado tras arranque del daemon.")
-            # v7.5.2 F4 (D1/C-20): si el pipeline devolvió Caso 4 con
-            # opciones, persistirlas en _daemon_status.json.
-            if result is not None:
+            # v7.6.1 Bug 3 fix: verificar resultado del pipeline y loguear.
+            if result is None:
+                log.warning("v7.6.1 Bug3: pipeline retornó None — sin resultado.")
+            else:
+                _success = getattr(result, "success", False)
+                _error = getattr(result, "error", "") or ""
                 _reason = getattr(result, "reason", "") or ""
+                _pt_count = len(getattr(result, "pending_tasks", None) or [])
+                if _success:
+                    log.info("v7.5 D6: pipeline completado OK (success=True, pending=%d, reason=%s).",
+                             _pt_count, _reason)
+                else:
+                    log.warning("v7.6.1 Bug3: pipeline completó con FALLO (success=False, "
+                                "error=%s, reason=%s, pending=%d).",
+                                _error[:200], _reason, _pt_count)
+                # v7.5.2 F4 (D1/C-20): si el pipeline devolvió Caso 4 con
+                # opciones, persistirlas en _daemon_status.json.
                 _opciones = getattr(result, "opciones", None) or []
                 if _reason == "workspace_exists_chat_id_differs" and _opciones:
                     _persistir_opciones_caso4(_opciones, WORKSPACE_DIR)

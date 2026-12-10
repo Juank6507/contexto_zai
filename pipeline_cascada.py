@@ -1615,6 +1615,30 @@ class CascadaAccesoLLM:
             )
             # v7.5 D2 (C-02): la cascada NO crea ni persiste pending tasks.
             # Devuelve la tarea al llamador (W3) para que él la gestione.
+            # v7.6.1 Bug 5 fix: la cascada marca waiting_for_agent en
+            # _daemon_status.json cuando cae a N3 — el agente debe ser
+            # notificado de que tiene que actuar.
+            try:
+                import json as _json_n3
+                import time as _time_n3
+                from datetime import datetime, timezone as _tz_n3
+                _ds_path = ws / "_daemon_status.json"
+                _ds = {
+                    "status": "waiting_for_agent",
+                    "motivo": "cascada_cayo_a_N3",
+                    "timestamp": int(_time_n3.time()),
+                    "updated_at": datetime.now(_tz_n3.utc).isoformat(),
+                }
+                _ds_path.write_text(
+                    _json_n3.dumps(_ds, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                logger.warning(
+                    "v7.6.1 Bug5: cascada cayó a N3 — _daemon_status.json "
+                    "marcado waiting_for_agent (motivo=cascada_cayo_a_N3)."
+                )
+            except Exception as _e_n3:
+                logger.warning("v7.6.1 Bug5: no se pudo marcar waiting_for_agent: %s", _e_n3)
             return task
 
         # 3. Devolver False (el agente CZAI debe procesar las pending_tasks).

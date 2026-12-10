@@ -1,0 +1,13 @@
+[2026-12-10T03:20:18.278Z] === Worker Cascade v6.1 (soluciones #1+#2+#3+#5) ===
+[2026-12-10T03:20:18.278Z] Workspace: /home/z/my-project/contexto_recuperacion
+[2026-12-10T03:20:18.278Z] Proxy APA: http://localhost:3000/api/zai-proxy/v1/chat/completions
+[2026-12-10T03:20:18.278Z] Puerto: 8090
+[2026-12-10T03:20:18.278Z] Modelo pesado (W1): glm-4-plus
+[2026-12-10T03:20:18.278Z] Modelo liviano (W2 fusionado): glm-4-flash
+[2026-12-10T03:20:18.278Z] Cache dir: /home/z/my-project/contexto_recuperacion/_responses/cache
+[2026-12-10T03:20:18.278Z] Backoff delays (ms): 2000, 4000, 8000, 16000, 32000, 64000
+[2026-12-10T03:20:18.281Z] Health check en http://localhost:8090/health
+[2026-12-10T03:20:18.702Z] Proxy APA: OK
+[2026-12-10T03:20:18.704Z] Bloques pendientes: 0 de 22 totales
+[2026-12-10T03:20:18.704Z] === Todos los bloques procesados ===
+[2026-12-10T03:20:18.704Z] Resumen: 22 completados, 0 fallidos

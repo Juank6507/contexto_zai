@@ -1086,6 +1086,26 @@ class SubprocesoArchivos:
                 workspace_dir=ws, chat_id=chat_id, launcher=launcher,
             )
             estado_content = estado_gen.generate(exchanges, chat_label=chat_id or "contexto_zai")
+            # v7.6.1 Bug 4 fix: no escribir el archivo si tiene secciones vacías
+            # críticas (D4/A3/A4 sin contenido). Generar pending_task en su lugar.
+            _secciones_vacias = []
+            for _sec in ["D4", "A3", "A4"]:
+                _marker = f"## Sección {_sec}"
+                if _marker in estado_content:
+                    _idx = estado_content.index(_marker)
+                    _after = estado_content[_idx + len(_marker):][:200].strip()
+                    if not _after or _after.startswith("---") or _after.startswith("## "):
+                        _secciones_vacias.append(_sec)
+            if _secciones_vacias:
+                logger.warning("v7.6.1 Bug4: 00 no generado — secciones vacías: %s. "
+                               "Pendiente para W3.", _secciones_vacias)
+                return {
+                    "success": False,
+                    "error": f"secciones vacías: {_secciones_vacias}",
+                    "pendiente": True,
+                    "tipo": "archivo_recuperacion_00",
+                    "secciones_faltantes": _secciones_vacias,
+                }
             estado_path = ws / "00_estado_actual.md"
             estado_path.write_text(estado_content, encoding="utf-8")
             logger.info("v7.6 F5 (C-05.1): 00_estado_actual.md generado por _generar_00")
@@ -1233,6 +1253,18 @@ class SubprocesoArchivos:
                 "## G0.C — Acta de nacimiento\n\n"
                 f"{acta_nacimiento}\n"
             )
+            # v7.6.1 Bug 4 fix: G0.B (norte) está vacía — el W3 debe generarla.
+            # No escribir el archivo con G0.B vacía. Dejar pending_task.
+            if "\n\n## G0.B — Norte del proyecto\n\n\n\n## G0.C" in plantilla:
+                logger.warning("v7.6.1 Bug4: 03 no generado — G0.B (norte) vacía. "
+                               "Pendiente para W3.")
+                return {
+                    "success": False,
+                    "error": "G0.B (norte) vacía — W3 debe generarla",
+                    "pendiente": True,
+                    "tipo": "archivo_recuperacion_03",
+                    "secciones_faltantes": ["G0.B"],
+                }
             objetivo_path.write_text(plantilla, encoding="utf-8")
             logger.info("v7.6 F5 (C-05.4): 03_objetivo_proyecto.md creado por _generar_03")
             return {
