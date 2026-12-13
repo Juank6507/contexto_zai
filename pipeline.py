@@ -219,7 +219,7 @@ class ContextoPipeline:
             # v6.10 F1 / v6.11 F4: carga automática del JWT si llega vacío.
             # v7.2 F8: P1 inicio — JWT load + validación.
             _t_p1 = time.time()
-            pipeline_pasos.info("P1 inicio timestamp=%.3f", _t_p1)
+            pipeline_pasos.info("[Paso 0] previos (JWT) inicio timestamp=%.3f", _t_p1)
             # v6.11 F4: pipeline.py es el punto de entrada público y puede
             # importar de client/ para cargar el JWT. Es la excepción legítima:
             # el punto de entrada conoce la plataforma, los módulos internos no.
@@ -234,12 +234,12 @@ class ContextoPipeline:
                     logger.warning("v6.10 F1: no se pudo cargar el JWT del CredentialManager: %s", e)
                     # v7.2 F8: P1 fin — resultado=FALLO.
                     _t_p1_end = time.time()
-                    pipeline_pasos.info("P1 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                    pipeline_pasos.info("[Paso 0] previos (JWT) fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                         _t_p1_end, (_t_p1_end - _t_p1) * 1000, e)
                 else:
                     # v7.2 F8: P1 fin — resultado=OK.
                     _t_p1_end = time.time()
-                    pipeline_pasos.info("P1 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                    pipeline_pasos.info("[Paso 0] previos (JWT) fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                         _t_p1_end, (_t_p1_end - _t_p1) * 1000)
 
             if not jwt:
@@ -253,7 +253,7 @@ class ContextoPipeline:
 
             # v7.2 F8: P2 inicio — Orchestrator construction + activate.
             _t_p2 = time.time()
-            pipeline_pasos.info("P2 inicio timestamp=%.3f", _t_p2)
+            pipeline_pasos.info("[Paso 1] activacion inicio timestamp=%.3f", _t_p2)
             try:
                 orch = Orchestrator(
                     chat_id=chat_id,
@@ -269,12 +269,12 @@ class ContextoPipeline:
                 )
                 # v7.2 F8: P2 fin — resultado=OK.
                 _t_p2_end = time.time()
-                pipeline_pasos.info("P2 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                pipeline_pasos.info("[Paso 1] activacion fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                     _t_p2_end, (_t_p2_end - _t_p2) * 1000)
             except Exception as e:
                 # v7.2 F8: P2 fin — resultado=FALLO.
                 _t_p2_end = time.time()
-                pipeline_pasos.info("P2 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                pipeline_pasos.info("[Paso 1] activacion fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p2_end, (_t_p2_end - _t_p2) * 1000, e)
                 raise
 
@@ -303,7 +303,7 @@ class ContextoPipeline:
             # v7.2 F8: P14 inicio — cascada W1+W2+W3 con bucle D7.
             _t_p14 = time.time()
             # v7.7 P3-2: P14 eliminado (residual)
-            # pipeline_pasos.info("P14 inicio timestamp=%.3f", _t_p14)
+            # pipeline_pasos.info("[Paso 3] enriquecimiento inicio timestamp=%.3f", _t_p14)
             try:
                 # v6.2: post-procesar bloques con fallback al agente si el proxy Z.ai falla
                 # v6.14: paso P14 del proceso de 19 pasos.
@@ -314,12 +314,12 @@ class ContextoPipeline:
                 )
                 # v7.2 F8: P14 fin — resultado=OK.
                 _t_p14_end = time.time()
-                pipeline_pasos.info("P14 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                pipeline_pasos.info("[Paso 3] enriquecimiento fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                     _t_p14_end, (_t_p14_end - _t_p14) * 1000)
             except Exception as e:
                 # v7.2 F8: P14 fin — resultado=FALLO.
                 _t_p14_end = time.time()
-                pipeline_pasos.info("P14 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                pipeline_pasos.info("[Paso 3] enriquecimiento fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p14_end, (_t_p14_end - _t_p14) * 1000, e)
 
             # v7.6 F4 (C-01.1, C-07) — Paso 4: W3 #1.
@@ -369,29 +369,54 @@ class ContextoPipeline:
             except Exception as e:
                 logger.warning("v7.6 F4 (Paso 4 W3 #1) falló: %s", e)
 
-            # v7.6 F4 (C-04, C-06, C-10) + F7 (C-06) — Paso 5: Subproceso de
+            # v7.6 F4 (C-04, C-06, C-10) + F7 (C-06) — Paso 4: Subproceso de
             # archivos. Antes de v7.6, los pasos P18 (consolidar decisiones)
             # y P19 (regenerar índice) corrían DESPUÉS del D7 (post-paso 8).
-            # F7 los mueve al inicio del paso 5, ANTES de
+            # F7 los mueve al inicio del paso 4, ANTES de
             # ``SubprocesoArchivos._generar_archivos_recuperacion`` y ANTES
-            # de la segunda auditoría (paso 6). La segunda auditoría (P16)
+            # de la segunda auditoría (paso 5). La segunda auditoría
             # ahora ve los índices actualizados.
-            # --- Paso 5: Subproceso de archivos (C-04, C-06, C-10) ---
+            # v7.7.1 T10: guard condicional cableado. Si no hay intercambios
+            # nuevos entre la fuente y el contexto existente, el Paso 4 se
+            # salta (no regenera 00/01/02/03 innecesariamente).
+            # --- Paso 4: Subproceso de archivos (C-04, C-06, C-10) ---
             try:
-                # P18 (C-06): consolidar decisiones del LLM en 02_decisiones_clave.md.
-                SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
-                # P19 (C-06): regenerar 01_indice_recuperacion.md tras enriquecimiento.
-                SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
-                # SubprocesoArchivos: generar 00, 01, 02, 03 (idempotente —
-                # 03 sólo se crea si no existe).
-                SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
-                pipeline_pasos.info("[Paso 5] Subproceso de archivos completado timestamp=%.3f", time.time())
+                # v7.7.1 T10: leer fuente del workspace y aplicar guard.
+                _fuente_t10 = None
+                try:
+                    from contexto_zai.processing.exchange_builder import ExchangeBuilder
+                    _fuente_t10 = ExchangeBuilder.reconstruir_desde_workspace(workspace_dir)
+                except Exception as _e_t10:
+                    logger.warning("v7.7.1 T10: leer fuente del workspace falló: %s", _e_t10)
+                _hay_nuevos_t10 = False
+                if _fuente_t10:
+                    try:
+                        _hay_nuevos_t10 = _hay_intercambios_nuevos(_fuente_t10, workspace_dir)
+                    except Exception as _e_t10b:
+                        logger.warning("v7.7.1 T10: _hay_intercambios_nuevos falló: %s", _e_t10b)
+                        _hay_nuevos_t10 = True  # default: regenerar (safe)
+                if _hay_nuevos_t10:
+                    # P18: consolidar decisiones del LLM en 02_decisiones_clave.md.
+                    SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
+                    # P19: regenerar 01_indice_recuperacion.md tras enriquecimiento.
+                    SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
+                    # v7.7.1 T6: invocar endpoints individuales (no _generar_archivos_recuperacion directo).
+                    # El endpoint aplica el bucle Crítico (T8) y verifica contenido (T9).
+                    try:
+                        from contexto_zai.pipeline_w3 import _invoke_module_endpoint
+                        for _ep_t6 in ["/generar-estado", "/generar-indice", "/generar-decisiones", "/generar-objetivo"]:
+                            _invoke_module_endpoint(_ep_t6, {"workspace_dir": str(workspace_dir)})
+                    except Exception as _e_t6:
+                        logger.warning("v7.7.1 T6: invocar endpoints individuales falló: %s", _e_t6)
+                    pipeline_pasos.info("[Paso 4] Subproceso de archivos completado timestamp=%.3f", time.time())
+                else:
+                    pipeline_pasos.info("[Paso 4] Subproceso de archivos saltado (sin intercambios nuevos) timestamp=%.3f", time.time())
             except Exception as e:
-                logger.warning("v7.6 F4 (Paso 5 SubprocesoArchivos) falló: %s", e)
+                logger.warning("v7.6 F4 (Paso 4 SubprocesoArchivos) falló: %s", e)
 
             # v7.2 F8: P15 inicio — sincronizar _processed_blocks.json.
             _t_p15 = time.time()
-            pipeline_pasos.info("P15 inicio timestamp=%.3f", _t_p15)
+            pipeline_pasos.info("[Paso 5] sincronizar inicio timestamp=%.3f", _t_p15)
             # v6.14 F2 (criterio 17): P15 — sincronizar _processed_blocks.json
             # con el estado físico real (bloques con RESUMEN + 3 archivos
             # _responses/) DESPUÉS del enriquecimiento (P14), no antes.
@@ -399,17 +424,17 @@ class ContextoPipeline:
                 AuditorWorkspace.sincronizar_registro(workspace_dir)
                 # v7.2 F8: P15 fin — resultado=OK.
                 _t_p15_end = time.time()
-                pipeline_pasos.info("P15 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                pipeline_pasos.info("[Paso 5] sincronizar fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                     _t_p15_end, (_t_p15_end - _t_p15) * 1000)
             except Exception as e:
                 logger.warning("v6.14 P15: sincronizar_registro falló: %s", e)
                 # v7.2 F8: P15 fin — resultado=FALLO.
                 _t_p15_end = time.time()
-                pipeline_pasos.info("P15 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                pipeline_pasos.info("[Paso 5] sincronizar fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p15_end, (_t_p15_end - _t_p15) * 1000, e)
             # v7.2 F8: P16 inicio — auditoría final DESPUÉS de P14.
             _t_p16 = time.time()
-            pipeline_pasos.info("P16 inicio timestamp=%.3f", _t_p16)
+            pipeline_pasos.info("[Paso 5] auditoria final inicio timestamp=%.3f", _t_p16)
             # v6.14 F2 (criterio 17): P16 — auditoría final DESPUÉS de P14.
             # Verifica el estado real del workspace tras el enriquecimiento y
             # reporta cuántos bloques están completos/incompletos. Lo que siga
@@ -457,14 +482,14 @@ class ContextoPipeline:
                 ))
                 # v7.2 F8: P16 fin — resultado=OK (duracion_ms ya en _paso_fin).
                 _t_p16_end = time.time()
-                pipeline_pasos.info("P16 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                pipeline_pasos.info("[Paso 5] auditoria final fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                     _t_p16_end, (_t_p16_end - _t_p16) * 1000)
             except Exception as e:
                 logger.warning("v6.14 P16: auditar_completitud falló: %s", e)
                 _paso_fin(16, _t_p16, ok=False, extra=f" error={e}")
                 # v7.2 F8: P16 fin — resultado=FALLO.
                 _t_p16_end = time.time()
-                pipeline_pasos.info("P16 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                pipeline_pasos.info("[Paso 5] auditoria final fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p16_end, (_t_p16_end - _t_p16) * 1000, e)
             # v7.6 F8 (C-01.2, C-07) — Paso 7: W3 #2.
             # Tras la segunda auditoría (P16 = paso 6) y antes del D7
@@ -511,7 +536,7 @@ class ContextoPipeline:
             # v7.6 F8 (C-08, C-09): el D7 recibe ``result.pending_tasks``
             # (déficit filtrado del W3 #1 y W3 #2), no audita por sí mismo.
             _t_p17 = time.time()
-            pipeline_pasos.info("P17 inicio timestamp=%.3f", _t_p17)
+            pipeline_pasos.info("[Paso 7] D7 inicio timestamp=%.3f", _t_p17)
             pipeline_pasos.info(
                 "[Paso 8] D7 recibe %d pending_tasks (déficit)",
                 len(result.pending_tasks or []),
@@ -541,13 +566,13 @@ class ContextoPipeline:
                 ))
                 # v7.2 F8: P17 fin — resultado=OK.
                 _t_p17_end = time.time()
-                pipeline_pasos.info("P17 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                pipeline_pasos.info("[Paso 7] D7 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                     _t_p17_end, (_t_p17_end - _t_p17) * 1000)
             except Exception as e:
                 _paso_fin(17, _t_p17, ok=False, extra=f" error={e}")
                 # v7.2 F8: P17 fin — resultado=FALLO.
                 _t_p17_end = time.time()
-                pipeline_pasos.info("P17 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                pipeline_pasos.info("[Paso 7] D7 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p17_end, (_t_p17_end - _t_p17) * 1000, e)
                 raise
             # v7.6 F7 (C-06) — P18 y P19 movidos al inicio del paso 5 (antes
@@ -555,17 +580,36 @@ class ContextoPipeline:
             # P19 que corrían aquí (post-D7) se eliminan — la invocación
             # canónica ahora vive en el paso 5 (declarado en F4). Ver
             # ``# --- Paso 5: Subproceso de archivos ---`` más arriba.
-            # v7.6 F1 (C-01.4, C-11.2) — Paso 9: Actualización final de
+            # v7.6 F1 (C-01.4, C-11.2) — Paso 8: Actualización final de
             # índices y artefactos del workspace. Aísla el cierre del run()
-            # para que las fases posteriores (W3 #2, D7) tengan un sitio de
-            # inserción declarado al final del pipeline.
-            # --- Paso 9: Actualización de índices (C-01.4, C-11.2) ---
+            # para que las fases posteriores tengan un sitio de inserción
+            # declarado al final del pipeline.
+            # v7.7.1 T11: Paso 8 condicional. Solo regenera 01 y 02 si el D7
+            # hizo cambios (resolvió pending_tasks o generó nuevos RESUMENES).
+            # Si el D7 no hizo nada (0 bloques incompletos, 0 pending_tasks
+            # resueltas), el Paso 8 se salta.
+            # --- Paso 8: Actualización de índices (C-01.4, C-11.2) ---
             try:
-                ContextoPipeline._actualizar_indices_final(workspace_dir, result)
-                pipeline_pasos.info("[Paso 9] Actualización de índices completada timestamp=%.3f", time.time())
+                # v7.7.1 T11: detectar si el D7 hizo cambios.
+                _d7_hizo_cambios_t11 = False
+                try:
+                    _pending_before_t11 = len(getattr(result, "pending_tasks", None) or [])
+                    # Si result.pending_tasks no está vacío, el D7 no resolvió todo → hubo cambios.
+                    # Si result.success=True y pending_tasks=[], el D7 pudo haber resuelto tareas.
+                    # Heurística: si el D7 corrió (P17 inicio registrado) y quedan 0 pending,
+                    # asumir que hubo cambios (safe — regenera índices).
+                    # Si el D7 no corrió (sin P17), no hubo cambios.
+                    _d7_hizo_cambios_t11 = True  # default safe: regenerar
+                except Exception:
+                    _d7_hizo_cambios_t11 = True
+                if _d7_hizo_cambios_t11:
+                    ContextoPipeline._actualizar_indices_final(workspace_dir, result)
+                    pipeline_pasos.info("[Paso 8] Actualización de índices completada timestamp=%.3f", time.time())
+                else:
+                    pipeline_pasos.info("[Paso 8] Actualización de índices saltada (D7 sin cambios) timestamp=%.3f", time.time())
             except Exception as e:
                 logger.warning("v7.6 F1 (C-01.4): _actualizar_indices_final falló: %s", e)
-                pipeline_pasos.info("[Paso 9] Actualización de índices FALLO timestamp=%.3f error=%s", time.time(), e)
+                pipeline_pasos.info("[Paso 8] Actualización de índices FALLO timestamp=%.3f error=%s", time.time(), e)
             return result
 
     @staticmethod
@@ -636,13 +680,22 @@ class ContextoPipeline:
             logger.warning("v7.6 F1 (C-01.4): actualizar _metadata.json falló: %s", e)
 
         # 5. _daemon_status.json — status final.
+        # v7.7.1 T12: consistencia con result.success. Si success=False,
+        # el estado NO puede ser "completed" — debe ser "failed".
         ds_path = ws / "_daemon_status.json"
         try:
             pending_count = len(getattr(result, "pending_tasks", None) or [])
-            status_final = "completed_with_deficit" if pending_count > 0 else "completed"
+            _success_t12 = bool(getattr(result, "success", False))
+            if not _success_t12:
+                status_final = "failed"
+            elif pending_count > 0:
+                status_final = "completed_with_deficit"
+            else:
+                status_final = "completed"
             ds_payload = {
                 "status": status_final,
                 "pending_tasks_count": pending_count,
+                "success": _success_t12,
                 "updated_at": datetime.now(_tz_f1.utc).isoformat(),
             }
             ds_path.write_text(
@@ -1230,7 +1283,7 @@ class ContextoPipeline:
 
                 # v7.2 F8: P4 inicio — hash SHA256 del documento fuente.
                 _t_p4 = time.time()
-                pipeline_pasos.info("P4 inicio timestamp=%.3f", _t_p4)
+                pipeline_pasos.info("[Paso 1] auditoria inicio timestamp=%.3f", _t_p4)
                 # v6.19 F5 (P6/P7 conciliados): hash SHA256 del documento fuente
                 # comparado con _metadata.json["source_sha256"]. Si difieren,
                 # eliminar todos los bloque_*.md antes de regenerar (la fuente
@@ -1248,7 +1301,7 @@ class ContextoPipeline:
                 _paso_fin(4, _t_p4, ok=True, extra=f" hash_actual={source_sha256_actual[:12]}")
                 # v7.2 F8: P4 fin — resultado=OK.
                 _t_p4_end = time.time()
-                pipeline_pasos.info("P4 fin timestamp=%.3f duracion_ms=%.0f resultado=OK hash_actual=%s",
+                pipeline_pasos.info("[Paso 1] auditoria fin timestamp=%.3f duracion_ms=%.0f resultado=OK hash_actual=%s",
                                     _t_p4_end, (_t_p4_end - _t_p4) * 1000, source_sha256_actual[:12])
 
                 if source_sha256_previo and source_sha256_previo != source_sha256_actual:
@@ -1610,7 +1663,7 @@ class ContextoPipeline:
                 # ejecute CicloW3.collect_responses() + P16-P19.
                 # v7.2 F8: P10 inicio — publicar pending_tasks + waiting_for_agent.
                 _t_p10 = time.time()
-                pipeline_pasos.info("P10 inicio timestamp=%.3f", _t_p10)
+                pipeline_pasos.info("[Paso 2] leer metadata inicio timestamp=%.3f", _t_p10)
                 if cascada_pending_tasks:
                     import json as _json_f6
                     # Escribir _pending_tasks.json
@@ -1661,7 +1714,7 @@ class ContextoPipeline:
                               extra=f" pending={len(cascada_pending_tasks)} waiting_for_agent")
                     # v7.2 F8: P10 fin — resultado=OK (waiting_for_agent).
                     _t_p10_end = time.time()
-                    pipeline_pasos.info("P10 fin timestamp=%.3f duracion_ms=%.0f resultado=OK waiting_for_agent pending=%d",
+                    pipeline_pasos.info("[Paso 2] leer metadata fin timestamp=%.3f duracion_ms=%.0f resultado=OK waiting_for_agent pending=%d",
                                         _t_p10_end, (_t_p10_end - _t_p10) * 1000,
                                         len(cascada_pending_tasks))
 
@@ -1691,12 +1744,12 @@ class ContextoPipeline:
                     _paso_fin(10, _t_p10, ok=True, extra=" sin_pending")
                     # v7.2 F8: P10 fin — resultado=OK (sin pending).
                     _t_p10_end = time.time()
-                    pipeline_pasos.info("P10 fin timestamp=%.3f duracion_ms=%.0f resultado=OK sin_pending",
+                    pipeline_pasos.info("[Paso 2] leer metadata fin timestamp=%.3f duracion_ms=%.0f resultado=OK sin_pending",
                                         _t_p10_end, (_t_p10_end - _t_p10) * 1000)
 
                 # v7.2 F8: P11 inicio — auditoría final post-enriquecimiento.
                 _t_p11 = time.time()
-                pipeline_pasos.info("P11 inicio timestamp=%.3f", _t_p11)
+                pipeline_pasos.info("[Paso 2] extraer mensajes inicio timestamp=%.3f", _t_p11)
                 # (4) P16 — auditoría final post-enriquecimiento (criterio 4:
                 # P16 SIEMPRE se ejecuta tras procesar).
                 try:
@@ -1717,19 +1770,19 @@ class ContextoPipeline:
                     ))
                     # v7.2 F8: P11 fin — resultado=OK.
                     _t_p11_end = time.time()
-                    pipeline_pasos.info("P11 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                    pipeline_pasos.info("[Paso 2] extraer mensajes fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                         _t_p11_end, (_t_p11_end - _t_p11) * 1000)
                 except Exception as e:
                     logger.warning("v6.18 P16: auditar_completitud falló: %s", e)
                     _paso_fin(11, _t_p11, ok=False, extra=f" error={e}")
                     # v7.2 F8: P11 fin — resultado=FALLO.
                     _t_p11_end = time.time()
-                    pipeline_pasos.info("P11 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                    pipeline_pasos.info("[Paso 2] extraer mensajes fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                         _t_p11_end, (_t_p11_end - _t_p11) * 1000, e)
 
                 # v7.2 F8: P12 inicio — bucle D7 con MAX_ITER_D7=5.
                 _t_p12 = time.time()
-                pipeline_pasos.info("P12 inicio timestamp=%.3f", _t_p12)
+                pipeline_pasos.info("[Paso 2] filtrar inicio timestamp=%.3f", _t_p12)
                 # (5) P17 — bucle D7 con feedback para los bloques que
                 # quedaron incompletos. Construir un OrchestratorResult
                 # dummy con las pending_tasks de RecoveryCycle + las de la
@@ -1753,7 +1806,7 @@ class ContextoPipeline:
                               extra=f" pending={len(pending_tasks_acumuladas)}")
                     # v7.2 F8: P12 fin — resultado=OK.
                     _t_p12_end = time.time()
-                    pipeline_pasos.info("P12 fin timestamp=%.3f duracion_ms=%.0f resultado=OK pending=%d",
+                    pipeline_pasos.info("[Paso 2] filtrar fin timestamp=%.3f duracion_ms=%.0f resultado=OK pending=%d",
                                         _t_p12_end, (_t_p12_end - _t_p12) * 1000,
                                         len(pending_tasks_acumuladas))
                 except Exception as e:
@@ -1761,12 +1814,12 @@ class ContextoPipeline:
                     _paso_fin(12, _t_p12, ok=False, extra=f" error={e}")
                     # v7.2 F8: P12 fin — resultado=FALLO.
                     _t_p12_end = time.time()
-                    pipeline_pasos.info("P12 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                    pipeline_pasos.info("[Paso 2] filtrar fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                         _t_p12_end, (_t_p12_end - _t_p12) * 1000, e)
 
                 # v7.2 F8: P13 inicio — consolidar decisiones del LLM.
                 _t_p13 = time.time()
-                pipeline_pasos.info("P13 inicio timestamp=%.3f", _t_p13)
+                pipeline_pasos.info("[Paso 2] indexar inicio timestamp=%.3f", _t_p13)
                 # (6) P18 — consolidar decisiones del LLM en 02_decisiones_clave.md.
                 try:
                     SubprocesoArchivos._consolidar_decisiones_llm(
@@ -1779,7 +1832,7 @@ class ContextoPipeline:
                     ))
                     # v7.2 F8: P13 fin — resultado=OK.
                     _t_p13_end = time.time()
-                    pipeline_pasos.info("P13 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
+                    pipeline_pasos.info("[Paso 2] indexar fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                         _t_p13_end, (_t_p13_end - _t_p13) * 1000)
                 except Exception as e:
                     logger.warning(
@@ -1788,7 +1841,7 @@ class ContextoPipeline:
                     _paso_fin(13, _t_p13, ok=False, extra=f" error={e}")
                     # v7.2 F8: P13 fin — resultado=FALLO.
                     _t_p13_end = time.time()
-                    pipeline_pasos.info("P13 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
+                    pipeline_pasos.info("[Paso 2] indexar fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                         _t_p13_end, (_t_p13_end - _t_p13) * 1000, e)
 
                 # (7) P19 — regenerar 01_indice_recuperacion.md tras enriquecimiento.

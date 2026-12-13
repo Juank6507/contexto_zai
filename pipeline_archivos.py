@@ -1276,3 +1276,148 @@ class SubprocesoArchivos:
             logger.warning("v7.6 F5 (C-05.4): _generar_03 falló: %s", e)
             return {"success": False, "error": str(e)}
 
+
+
+    @staticmethod
+    def _generar_objetivo_con_llm(workspace_dir, feedback_critico=""):
+        """v7.7.1 T7: genera 03_objetivo_proyecto.md con G0.B por LLM.
+
+        Construye la plantilla con G0.A y G0.C por código. G0.B (norte del
+        proyecto) la genera el LLM vía la cascada (procesar_tarea_generacion
+        con tipo_validador="objetivo"). Prohibido escribir G0.B vacía.
+
+        Si el LLM falla, no se escribe el archivo y se retorna success=False.
+
+        Args:
+            workspace_dir: Directorio del workspace.
+            feedback_critico: Feedback del Crítico para regenerar (opcional).
+
+        Returns:
+            Dict con success, archivo, error.
+        """
+        ws = Path(workspace_dir)
+        if not ws.exists():
+            return {"success": False, "error": f"workspace no existe: {workspace_dir}"}
+
+        # 1. Datos por código para G0.A y G0.C (mismo código que _generar_03).
+        modelo_agente = ""
+        try:
+            from contexto_zai.platforms.zai.zai_llm import ZaiLLM as _ZaiLLM
+            _llm_inst = _ZaiLLM()
+            modelo_agente = _llm_inst.get_default_model_heavy() or ""
+        except Exception:
+            pass
+        email_director = ""
+        director_nombre = ""
+        try:
+            from contexto_zai.platforms.zai.zai_auth import ZaiAuth as _ZaiAuth
+            _auth = _ZaiAuth()
+            email_director = _auth.get_email() or ""
+            if email_director and "@" in email_director and "guest" not in email_director.lower():
+                _nombre_part = email_director.split("@")[0]
+                director_nombre = _nombre_part.replace(".", " ").replace("_", " ").replace("-", " ").title()
+        except Exception:
+            pass
+        acta_nacimiento = ""
+        try:
+            import re as _re_acta
+            _bloques = sorted(ws.glob("bloque_*.md"))
+            if _bloques:
+                _bloque_mas_antiguo = None
+                _fecha_mas_antigua = None
+                for _b in _bloques:
+                    _content_b = _b.read_text(encoding="utf-8", errors="ignore")[:1500]
+                    _m = _re_acta.search(r"\*\*Per[ií]odo:\*\*\s*(\d{4}-\d{2}-\d{2})", _content_b)
+                    if _m:
+                        _fecha = _m.group(1)
+                        if _fecha_mas_antigua is None or _fecha < _fecha_mas_antigua:
+                            _fecha_mas_antigua = _fecha
+                            _bloque_mas_antiguo = _b
+                if _bloque_mas_antiguo is None:
+                    _bloque_mas_antiguo = _bloques[-1]
+                _bloque_content = _bloque_mas_antiguo.read_text(encoding="utf-8")
+                _match_director = _re_acta.search(
+                    r"### Director:\s*\n(.+?)(?=\n###|\n##|\Z)",
+                    _bloque_content,
+                    _re_acta.DOTALL,
+                )
+                if _match_director:
+                    acta_nacimiento = _match_director.group(1).strip()[:500]
+        except Exception:
+            pass
+
+        # 2. v7.7.1 T7: G0.B por LLM. Construir prompt con resúmenes de bloques.
+        resumenes_para_prompt = ""
+        try:
+            _bloques = sorted(ws.glob("bloque_*.md"))[:5]  # primeros 5 bloques
+            for _b in _bloques:
+                _content = _b.read_text(encoding="utf-8", errors="ignore")
+                # Extraer RESUMEN: del bloque.
+                _m_res = _re_module.search(r"RESUMEN:\s*(.+?)(?=\n##|\n---|\Z)", _content, _re_module.DOTALL)
+                if _m_res:
+                    resumenes_para_prompt += f"- {_b.stem}: {_m_res.group(1).strip()[:300]}\n"
+        except Exception:
+            pass
+
+        prompt_g0b = (
+            "Eres un asistente que genera el 'Norte del proyecto' (objetivo estratégico) "
+            "para un archivo de recuperación de contexto. Basándote en los resúmenes de "
+            "los bloques del workspace, genera 2-3 párrafos (mínimo 200 caracteres) que "
+            "describan el objetivo estratégico del proyecto, su dirección y su norte.\n\n"
+            f"Resúmenes de bloques:\n{resumenes_para_prompt}\n"
+        )
+        if feedback_critico:
+            prompt_g0b += (
+                f"\nFeedback del Crítico (regenera corrigiendo esto): {feedback_critico}\n"
+            )
+        prompt_g0b += (
+            "\nDevuelve SOLO el texto del norte del proyecto (sin markdown, sin "
+            "encabezados, sin '## G0.B'). 2-3 párrafos."
+        )
+
+        # 3. Invocar LLM vía cascada generacion.
+        g0b_content = ""
+        try:
+            from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+            _cascada = CascadaAccesoLLM(workspace_dir=ws)
+            ok, texto = _cascada.procesar_tarea_generacion(
+                prompt=prompt_g0b,
+                contexto={"workspace_dir": str(ws), "tipo": "generacion_texto"},
+                tipo_validador="objetivo",
+            )
+            if ok and texto:
+                g0b_content = texto.strip()
+                logger.info("v7.7.1 T7: G0.B generada por LLM (%d chars).", len(g0b_content))
+            else:
+                logger.warning("v7.7.1 T7: LLM no generó G0.B — no se escribe el archivo.")
+                return {"success": False, "error": "LLM no generó G0.B", "archivo": "03_objetivo_proyecto.md"}
+        except Exception as e:
+            logger.warning("v7.7.1 T7: cascada falló para G0.B: %s", e)
+            return {"success": False, "error": f"cascada falló: {e}", "archivo": "03_objetivo_proyecto.md"}
+
+        # 4. Validar que G0.B tenga contenido real.
+        if len(g0b_content) < 200:
+            logger.warning("v7.7.1 T7: G0.B demasiado corta (%d < 200 chars) — no se escribe.", len(g0b_content))
+            return {"success": False, "error": f"G0.B demasiado corta ({len(g0b_content)} chars)", "archivo": "03_objetivo_proyecto.md"}
+
+        # 5. Construir plantilla final con G0.B poblada.
+        plantilla = (
+            "# Objetivo del Proyecto — Contexto Zai\n\n"
+            "## G0.A — Quién eres\n\n"
+            f"Sos un agente Z.ai (modelo {modelo_agente}) que "
+            f"**{director_nombre}** está construyendo como parte de una "
+            "estrategia mayor de trabajo con proyectos informáticos. Tu nombre "
+            "interno en esta fase es **CZAI** (Contexto Zai). Trabajás en un "
+            "sandbox de Z.ai en la ruta ``/home/z/my-project/`` "
+            "(Next.js + Bun + Python venv).\n\n"
+            "## G0.B — Norte del proyecto\n\n"
+            f"{g0b_content}\n\n"
+            "## G0.C — Acta de nacimiento\n\n"
+            f"{acta_nacimiento}\n"
+        )
+
+        # 6. Escribir el archivo.
+        objetivo_path = ws / "03_objetivo_proyecto.md"
+        objetivo_path.write_text(plantilla, encoding="utf-8")
+        logger.info("v7.7.1 T7: 03_objetivo_proyecto.md generado con G0.B por LLM (%d bytes).", len(plantilla))
+        return {"success": True, "archivo": "03_objetivo_proyecto.md", "genero_03": True}

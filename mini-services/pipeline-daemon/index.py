@@ -213,20 +213,35 @@ class PipelineDaemonServer:
                     return
 
                 # v7.7 END-1..END-5: endpoints individuales para módulos
-                if self.path == "/generar-estado":
+                # v7.7.1 T6: renombrados a endpoints semánticos (un solo endpoint por archivo).
+                # Los viejos /generar-00..03 se mantienen como aliases.
+                if self.path == "/generar-estado" or self.path == "/generar-00":
                     self._send_json(server_self._handle_generar_estado(body))
                     return
-                if self.path == "/generar-indice":
+                if self.path == "/generar-indice" or self.path == "/generar-01":
                     self._send_json(server_self._handle_generar_indice(body))
                     return
-                if self.path == "/generar-decisiones":
+                if self.path == "/generar-decisiones" or self.path == "/generar-02":
                     self._send_json(server_self._handle_generar_decisiones(body))
                     return
-                if self.path == "/generar-objetivo":
+                if self.path == "/generar-objetivo" or self.path == "/generar-03":
                     self._send_json(server_self._handle_generar_objetivo(body))
                     return
                 if self.path == "/enriquecer-bloque":
                     self._send_json(server_self._handle_enriquecer_bloque(body))
+                    return
+                # v7.7.1 T8: endpoints internos (los invoca CicloCriticoEndpoint).
+                if self.path == "/generar-estado-interno":
+                    self._send_json(server_self._handle_generar_estado_interno(body))
+                    return
+                if self.path == "/generar-indice-interno":
+                    self._send_json(server_self._handle_generar_indice_interno(body))
+                    return
+                if self.path == "/generar-decisiones-interno":
+                    self._send_json(server_self._handle_generar_decisiones_interno(body))
+                    return
+                if self.path == "/generar-objetivo-interno":
+                    self._send_json(server_self._handle_generar_objetivo_interno(body))
                     return
 
                 # 404
@@ -626,56 +641,136 @@ class PipelineDaemonServer:
 
 
     def _handle_generar_estado(self, body: dict) -> dict:
-        """v7.7 END-1: genera solo 00_estado_actual.md vía EstadoGenerator."""
+        """v7.7.1 T6+T8: genera solo 00_estado_actual.md vía EstadoGenerator.
+        Aplica el bucle Crítico (T8) y verifica contenido (T9)."""
         workspace_dir = body.get("workspace_dir", "")
         if not workspace_dir:
             return {"error": "faltan campos: workspace_dir"}
+        feedback = body.get("feedback_critico", "")
         try:
-            from contexto_zai.pipeline_archivos import SubprocesoArchivos
-            SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
-            return {"success": True, "archivo": "00_estado_actual.md"}
+            from contexto_zai.pipeline_w3 import CicloCriticoEndpoint
+            return CicloCriticoEndpoint.ejecutar(
+                endpoint_path="/generar-estado-interno",
+                payload={"workspace_dir": workspace_dir, "feedback_critico": feedback},
+                workspace_dir=workspace_dir,
+                tipo_validador="estado",
+                base_url=f"http://localhost:{self._port}",
+            )
         except Exception as e:
             log.exception("generar-estado falló")
             return {"error": str(e)}
 
     def _handle_generar_indice(self, body: dict) -> dict:
-        """v7.7 END-2: genera solo 01_indice_recuperacion.md."""
+        """v7.7.1 T6+T8: genera solo 01_indice_recuperacion.md."""
         workspace_dir = body.get("workspace_dir", "")
         if not workspace_dir:
             return {"error": "faltan campos: workspace_dir"}
+        feedback = body.get("feedback_critico", "")
         try:
-            from contexto_zai.pipeline_archivos import SubprocesoArchivos
-            SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
-            return {"success": True, "archivo": "01_indice_recuperacion.md"}
+            from contexto_zai.pipeline_w3 import CicloCriticoEndpoint
+            return CicloCriticoEndpoint.ejecutar(
+                endpoint_path="/generar-indice-interno",
+                payload={"workspace_dir": workspace_dir, "feedback_critico": feedback},
+                workspace_dir=workspace_dir,
+                tipo_validador="indice",
+                base_url=f"http://localhost:{self._port}",
+            )
         except Exception as e:
             log.exception("generar-indice falló")
             return {"error": str(e)}
 
     def _handle_generar_decisiones(self, body: dict) -> dict:
-        """v7.7 END-3: genera solo 02_decisiones_clave.md."""
+        """v7.7.1 T6+T8: genera solo 02_decisiones_clave.md."""
         workspace_dir = body.get("workspace_dir", "")
         if not workspace_dir:
             return {"error": "faltan campos: workspace_dir"}
+        feedback = body.get("feedback_critico", "")
         try:
-            from contexto_zai.pipeline_archivos import SubprocesoArchivos
-            SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
-            return {"success": True, "archivo": "02_decisiones_clave.md"}
+            from contexto_zai.pipeline_w3 import CicloCriticoEndpoint
+            return CicloCriticoEndpoint.ejecutar(
+                endpoint_path="/generar-decisiones-interno",
+                payload={"workspace_dir": workspace_dir, "feedback_critico": feedback},
+                workspace_dir=workspace_dir,
+                tipo_validador="decisiones",
+                base_url=f"http://localhost:{self._port}",
+            )
         except Exception as e:
             log.exception("generar-decisiones falló")
             return {"error": str(e)}
 
     def _handle_generar_objetivo(self, body: dict) -> dict:
-        """v7.7 END-4: genera solo 03_objetivo_proyecto.md."""
+        """v7.7.1 T6+T7+T8: genera solo 03_objetivo_proyecto.md.
+        G0.B se genera por LLM (T7). Aplica el bucle Crítico (T8)."""
         workspace_dir = body.get("workspace_dir", "")
         if not workspace_dir:
             return {"error": "faltan campos: workspace_dir"}
+        feedback = body.get("feedback_critico", "")
         try:
-            from contexto_zai.pipeline_archivos import SubprocesoArchivos
-            SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
-            return {"success": True, "archivo": "03_objetivo_proyecto.md"}
+            from contexto_zai.pipeline_w3 import CicloCriticoEndpoint
+            return CicloCriticoEndpoint.ejecutar(
+                endpoint_path="/generar-objetivo-interno",
+                payload={"workspace_dir": workspace_dir, "feedback_critico": feedback},
+                workspace_dir=workspace_dir,
+                tipo_validador="objetivo",
+                base_url=f"http://localhost:{self._port}",
+            )
         except Exception as e:
             log.exception("generar-objetivo falló")
             return {"error": str(e)}
+
+    # v7.7.1 T6+T8: endpoints internos que generan el archivo y lo devuelven
+    # para que el Crítico lo valide. El bucle Crítico→endpoint→rechazo vive
+    # en CicloCriticoEndpoint.ejecutar (pipeline_w3.py).
+    def _handle_generar_estado_interno(self, body: dict) -> dict:
+        """v7.7.1 T8: genera 00_estado_actual.md y devuelve contenido para Crítico."""
+        workspace_dir = body.get("workspace_dir", "")
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._generar_00(workspace_dir=workspace_dir, chat_id=body.get("chat_id", ""))
+            contenido = (Path(workspace_dir) / "00_estado_actual.md").read_text(encoding="utf-8")
+            return {"success": True, "archivo": "00_estado_actual.md", "contenido": contenido[:5000]}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def _handle_generar_indice_interno(self, body: dict) -> dict:
+        """v7.7.1 T8: genera 01_indice_recuperacion.md y devuelve contenido para Crítico."""
+        workspace_dir = body.get("workspace_dir", "")
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
+            contenido = (Path(workspace_dir) / "01_indice_recuperacion.md").read_text(encoding="utf-8")
+            return {"success": True, "archivo": "01_indice_recuperacion.md", "contenido": contenido[:5000]}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def _handle_generar_decisiones_interno(self, body: dict) -> dict:
+        """v7.7.1 T8: genera 02_decisiones_clave.md y devuelve contenido para Crítico."""
+        workspace_dir = body.get("workspace_dir", "")
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
+            contenido = (Path(workspace_dir) / "02_decisiones_clave.md").read_text(encoding="utf-8")
+            return {"success": True, "archivo": "02_decisiones_clave.md", "contenido": contenido[:5000]}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def _handle_generar_objetivo_interno(self, body: dict) -> dict:
+        """v7.7.1 T7+T8: genera 03_objetivo_proyecto.md con G0.B por LLM.
+        Devuelve contenido para que el Crítico lo valide."""
+        workspace_dir = body.get("workspace_dir", "")
+        feedback = body.get("feedback_critico", "")
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            result = SubprocesoArchivos._generar_objetivo_con_llm(
+                workspace_dir=workspace_dir,
+                feedback_critico=feedback,
+            )
+            if not result.get("success"):
+                return result
+            contenido = (Path(workspace_dir) / "03_objetivo_proyecto.md").read_text(encoding="utf-8")
+            return {"success": True, "archivo": "03_objetivo_proyecto.md", "contenido": contenido[:5000]}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     def _handle_enriquecer_bloque(self, body: dict) -> dict:
         """v7.7 END-5: enriquece un bloque individual vía la lógica existente de CicloW3."""
@@ -796,12 +891,28 @@ def main() -> int:
 
     # v7.5 D6 (C-06): camino 1 — main() dispara el pipeline al arrancar.
     # El pipeline corre en un hilo daemon para no bloquear el HTTP.
+    # v7.7.1 T3: leer chat_id real de _metadata.json (no usar nombre del workspace).
     def _disparar_pipeline():
         try:
             from contexto_zai.pipeline import run as _pipeline_run
             log.info("v7.5 D6: main() disparando pipeline (camino 1)...")
+            # v7.7.1 T3: leer chat_id real de _metadata.json del workspace.
+            _chat_id_real = ""
+            _meta_path = WORKSPACE_DIR / "_metadata.json"
+            try:
+                if _meta_path.exists():
+                    import json as _json_t3
+                    _meta_t3 = _json_t3.loads(_meta_path.read_text(encoding="utf-8"))
+                    _chat_id_real = _meta_t3.get("chat_id", "") or ""
+            except Exception as _e_t3:
+                log.warning("v7.7.1 T3: no se pudo leer chat_id de _metadata.json: %s", _e_t3)
+            if not _chat_id_real:
+                # Sin metadata → Caso 1 (RecoveryCycle). String vacío es correcto.
+                log.info("v7.7.1 T3: sin chat_id en metadata — pipeline usará Caso 1 (RecoveryCycle).")
+            else:
+                log.info("v7.7.1 T3: chat_id real leído de metadata: %s", _chat_id_real[:12])
             result = _pipeline_run(
-                chat_id=str(WORKSPACE_DIR.name),
+                chat_id=_chat_id_real,
                 jwt="",
                 reason="daemon_startup",
                 chat_label="daemon",

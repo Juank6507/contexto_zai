@@ -230,17 +230,26 @@ class Orchestrator:
             )
 
         # v4.4: decidir qué ciclo ejecutar con 4 casos.
+        # v7.7.1 T2: comparación real por source_sha256 (no hardcode).
         if not self._metadata_mgr.exists() or not self._has_metadata():
             # Caso 1: primera vez (sin metadata) → RecoveryCycle
-            logger.info("Caso 1 (primera vez): RecoveryCycle")
+            logger.info("[Paso 0] Caso 1 (primera vez): RecoveryCycle")
             result = self._ejecutar_recovery(chat_label)
         else:
-            # Metadata existe. ¿Es el mismo chat?
+            # Metadata existe. ¿Es la misma fuente?
             meta = self._metadata_mgr.read()
             chat_id_metadata = meta.chat_id
 
-            if True:  # v7.7 P0-1: comparación por source_sha256, no por chat_id
-                # Caso 2/3: mismo chat → IncrementalCycle
+            # v7.7.1 T2: comparación por source_sha256 entre el workspace
+            # (source_sha256) y la fuente entrante (source_sha256_actual).
+            # Si ambos existen y coinciden → misma fuente → Caso 2/3.
+            # Si difieren o no hay source_sha256_actual → Caso 4.
+            sha_previo = getattr(meta, "source_sha256", "") or ""
+            sha_actual = getattr(meta, "source_sha256_actual", "") or ""
+            _misma_fuente = bool(sha_previo and sha_actual and sha_previo == sha_actual)
+
+            if _misma_fuente:
+                # Caso 2/3: misma fuente → IncrementalCycle
                 logger.info(
                     "Caso 2/3 (mismo chat %s): IncrementalCycle",
                     chat_id_real[:12],

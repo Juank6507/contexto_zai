@@ -60,6 +60,10 @@ TIPO_A_MODULO = {
     # sin escapes. El grafo del bucle D7 no se modifica (factor 6) —
     # solo se añade la entrada a la tabla.
     "g0b_escapes": "SubprocesoArchivos",          # regenerar G0.B sin escapes
+    # v7.7.1 T5: cobertura_bloques ahora se despacha. La fuente tiene
+    # intercambios más recientes que bloque_01 — RecoveryCycle regenera
+    # los bloques desde from_timestamp para cubrir los intercambios nuevos.
+    "cobertura_bloques": "RecoveryCycle",         # regenerar bloques desde from_timestamp
 }
 
 

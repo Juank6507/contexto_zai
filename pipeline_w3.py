@@ -1974,11 +1974,14 @@ NO uses fences markdown. NO uses el placeholder ``El agente respondió al últim
 # ============================================================
 
 # v7.6 F6 (C-07.1): tabla de enrutamiento tipo → endpoint HTTP del módulo.
+# v7.7.1 T6: renombrados a endpoints semánticos (un solo endpoint por archivo).
 TIPO_A_ENDPOINT_MODULO = {
-    "archivo_recuperacion_00": "/generar-00",
-    "archivo_recuperacion_01": "/generar-01",
-    "archivo_recuperacion_02": "/generar-02",
-    "archivo_recuperacion_03": "/generar-03",
+    "archivo_recuperacion_00": "/generar-estado",
+    "archivo_recuperacion_01": "/generar-indice",
+    "archivo_recuperacion_02": "/generar-decisiones",
+    "archivo_recuperacion_03": "/generar-objetivo",
+    "seccion_estado": "/generar-estado",
+    "objetivo_proyecto": "/generar-objetivo",
     # v7.6 F6: tipos no funcionales (resumen_bloque, header_bloque, etc.)
     # se resuelven vía la cascada canónica (CicloW3._ciclo_w3). Aquí sólo
     # se enrutan los tipos que tienen endpoint individual (C-05).
@@ -2094,3 +2097,156 @@ def resolver_pending_tasks_via_endpoints_modulo(
 CicloW3._resolver_pending_tasks_via_endpoints = staticmethod(
     resolver_pending_tasks_via_endpoints_modulo
 )
+
+
+# ============================================================
+# v7.7.1 T8 — CicloCriticoEndpoint: bucle Crítico→endpoint→rechazo→log.
+# ------------------------------------------------------------
+# El W3 invoca al endpoint, el endpoint genera la tarea (contenido del
+# archivo), el Crítico (invocando la cascada) revisa lo generado. Si no
+# sirve, devuelve rechazo con feedback. El endpoint recibe el rechazo,
+# modifica el prompt con el feedback del Crítico, y regenera. Bucle hasta
+# aprobar o agotar intentos (MAX_ITER=3). Todo el ciclo queda en el log.
+# ============================================================
+
+class _CriticoEndpoint:
+    """v7.7.1 T8: Crítico que valida el contenido generado por un endpoint."""
+
+    VALIDADORES = {
+        "estado": {
+            "min_len": 5000,
+            "secciones": ["## G0.A", "## G0.B", "## G0.C"],
+            "prohibidos": ["__", "TODO", "TBD", "PENDIENTE", "N/A"],
+        },
+        "indice": {
+            "min_len": 5000,
+            "secciones": ["## Índice", "## Indice", "bloque_"],
+            "prohibidos": ["__", "TODO", "TBD"],
+        },
+        "decisiones": {
+            "min_len": 5000,
+            "secciones": ["## Decisión", "## Decision", "Decisión", "Decision"],
+            "prohibidos": ["__", "TODO", "TBD"],
+        },
+        "objetivo": {
+            "min_len": 500,
+            "secciones": ["## G0.A", "## G0.B", "## G0.C"],
+            "prohibidos": ["__", "TODO", "TBD", "PENDIENTE", "N/A"],
+            "g0b_min_len": 200,  # T7: G0.B debe tener mínimo 200 chars
+        },
+    }
+
+    @staticmethod
+    def validar(contenido: str, tipo_validador: str) -> tuple:
+        """Valida el contenido generado. Devuelve (ok, feedback).
+
+        Returns:
+            Tupla (ok, feedback). Si ok=True, feedback="". Si ok=False,
+            feedback describe qué falló (para que el endpoint regenere).
+        """
+        config = _CriticoEndpoint.VALIDADORES.get(tipo_validador, {})
+        if not config:
+            return True, ""  # sin validador → aceptar
+        if not contenido or not contenido.strip():
+            return False, "contenido vacío"
+        # 1. Longitud mínima.
+        if len(contenido) < config.get("min_len", 0):
+            return False, f"contenido demasiado corto ({len(contenido)} < {config.get('min_len', 0)} chars)"
+        # 2. Secciones presentes.
+        for seccion in config.get("secciones", []):
+            if seccion not in contenido:
+                return False, f"falta sección: {seccion}"
+        # 3. Sin placeholders prohibidos.
+        for prohibido in config.get("prohibidos", []):
+            if prohibido in contenido:
+                return False, f"contiene prohibido: {prohibido}"
+        # 4. T7: G0.B con contenido real (mínimo 200 chars para objetivo).
+        g0b_min = config.get("g0b_min_len", 0)
+        if g0b_min > 0:
+            import re as _re_t7
+            m = _re_t7.search(r"## G0.B — Norte del proyecto\s*\n(.*?)(?=\n## G0\.C|\Z)", contenido, _re_t7.DOTALL)
+            if not m:
+                return False, "sección G0.B no encontrada"
+            g0b_content = m.group(1).strip()
+            if len(g0b_content) < g0b_min:
+                return False, f"G0.B vacía o demasiado corta ({len(g0b_content)} < {g0b_min} chars)"
+        return True, ""
+
+
+class CicloCriticoEndpoint:
+    """v7.7.1 T8: bucle Crítico→endpoint→rechazo→log.
+
+    Flujo:
+    1. Invoca el endpoint interno (genera el archivo y devuelve contenido).
+    2. El Crítico valida el contenido.
+    3. Si rechaza, pasa feedback al endpoint y reintenta.
+    4. Bucle hasta aprobar o agotar MAX_ITER.
+    5. Todo el ciclo queda en el log con marcas v7.7.1 T8.
+    """
+
+    MAX_ITER = 3
+
+    @staticmethod
+    def ejecutar(
+        endpoint_path: str,
+        payload: dict,
+        workspace_dir: str,
+        tipo_validador: str,
+        base_url: str = "http://localhost:8088",
+    ) -> dict:
+        """Ejecuta el bucle Crítico→endpoint→rechazo.
+
+        Args:
+            endpoint_path: Endpoint interno que genera el archivo (ej. /generar-objetivo-interno).
+            payload: Dict con workspace_dir y feedback_critico (opcional).
+            workspace_dir: Directorio del workspace.
+            tipo_validador: Tipo de validador (estado, indice, decisiones, objetivo).
+            base_url: URL base del daemon.
+
+        Returns:
+            Dict con success, intentos, feedback_ultimo (si rechazado).
+        """
+        _feedback = payload.get("feedback_critico", "") or ""
+        for _intento in range(1, CicloCriticoEndpoint.MAX_ITER + 1):
+            logger.info(
+                "v7.7.1 T8: intento %d/%d — invocando endpoint %s (feedback=%s)",
+                _intento, CicloCriticoEndpoint.MAX_ITER, endpoint_path,
+                (_feedback[:80] + "...") if len(_feedback) > 80 else _feedback,
+            )
+            # 1. Invocar endpoint interno (genera).
+            _payload_iter = dict(payload)
+            _payload_iter["feedback_critico"] = _feedback
+            _payload_iter["intento"] = _intento
+            resp = _invoke_module_endpoint(endpoint_path, _payload_iter, base_url=base_url, timeout=120.0)
+            if not isinstance(resp, dict) or not resp.get("success"):
+                logger.warning(
+                    "v7.7.1 T8: intento %d — endpoint %s falló: %s",
+                    _intento, endpoint_path, resp.get("error", "(sin detalle)") if isinstance(resp, dict) else resp,
+                )
+                return {"success": False, "error": f"endpoint falló en intento {_intento}", "intentos": _intento}
+            # 2. Crítico valida el contenido.
+            contenido = resp.get("contenido", "")
+            ok, feedback = _CriticoEndpoint.validar(contenido, tipo_validador)
+            if ok:
+                logger.info(
+                    "v7.7.1 T8: intento %d — Crítico OK (aprobado). Archivo: %s",
+                    _intento, resp.get("archivo", "?"),
+                )
+                return {"success": True, "intentos": _intento, "archivo": resp.get("archivo", "")}
+            # 3. Rechazo — loguear y preparar feedback para siguiente intento.
+            logger.warning(
+                "v7.7.1 T8: intento %d — Crítico RECHAZO: %s",
+                _intento, feedback,
+            )
+            _feedback = feedback
+        # 4. Agotado MAX_ITER.
+        logger.error(
+            "v7.7.1 T8: agotados %d intentos — Crítico rechazó. Último feedback: %s",
+            CicloCriticoEndpoint.MAX_ITER, _feedback,
+        )
+        return {
+            "success": False,
+            "error": f"Crítico rechazó tras {CicloCriticoEndpoint.MAX_ITER} intentos",
+            "intentos": CicloCriticoEndpoint.MAX_ITER,
+            "feedback_ultimo": _feedback,
+        }

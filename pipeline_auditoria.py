@@ -816,6 +816,10 @@ class AuditorWorkspace:
         se puede comparar). Si los timestamps son iguales o el bloque_01 ya
         cubre el último exchange → devuelve lista vacía (verde).
 
+        v7.7.1 T4: respeta el guard ``source_sha256 == source_sha256_actual``.
+        Si ambos existen y coinciden (misma fuente), NO dispara — devuelve
+        lista vacía sin comparar timestamps.
+
         Args:
             workspace_dir: Directorio del workspace.
 
@@ -832,6 +836,24 @@ class AuditorWorkspace:
         meta_path = ws / "_metadata.json"
         if not bloque_path.exists() or not meta_path.exists():
             return []
+
+        # v7.7.1 T4: guard por source_sha256. Si la fuente es la misma
+        # (source_sha256 == source_sha256_actual), no disparar aunque los
+        # timestamps difieran. Esto corrige el falso positivo cuando la
+        # fuente no cambió.
+        try:
+            import json as _json_t4
+            _meta_t4 = _json_t4.loads(meta_path.read_text(encoding="utf-8"))
+            _sha_previo_t4 = _meta_t4.get("source_sha256", "") or ""
+            _sha_actual_t4 = _meta_t4.get("source_sha256_actual", "") or ""
+            if _sha_previo_t4 and _sha_actual_t4 and _sha_previo_t4 == _sha_actual_t4:
+                logger.info(
+                    "v7.7.1 T4: misma fuente (source_sha256 == source_sha256_actual) — "
+                    "cobertura_bloques NO disparada."
+                )
+                return []
+        except Exception as _e_t4:
+            logger.warning("v7.7.1 T4: guard source_sha256 falló: %s", _e_t4)
 
         # 1. Extraer primer timestamp del bloque_01.md.
         try:
