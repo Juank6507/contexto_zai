@@ -952,6 +952,7 @@ class CascadaAccesoLLM:
             return True
 
         # Nivel 1: Worker Bun.
+        logger.info("v7.7 LOG-2: N1 invocado (Worker Bun)")
         if self._nivel1_worker_bun(tareas):
             logger.info(
                 "CascadaAccesoLLM: Nivel 1 (Worker Bun) completó %d tarea(s).",
@@ -987,6 +988,7 @@ class CascadaAccesoLLM:
         # (sea por 429 o por otra causa). Si N2 recibe 429 o error, la
         # verificación la hace la propia llamada de enriquecimiento
         # (conciliado P19: no hay ping previo).
+        logger.info("v7.7 LOG-2: N2 invocado (Proxy Z.ai)")
         nivel2_ok = self._nivel2_proxy_zai(tareas_restantes)
         if nivel2_ok:
             logger.info(
@@ -1008,6 +1010,7 @@ class CascadaAccesoLLM:
         # 429, no tiene sentido probar Nivel 2 (mismo proxy). Caer a Nivel 3').
         # La cascada queda secuencial: N1 → N2 → N3 sin reintentos dentro de
         # la cascada. Los reintentos los hace el D7 sobre pending_tasks.
+        logger.info("v7.7 LOG-2: N3 invocado (subagentes agente CZAI)")
         ok = self._nivel3_subagentes(tareas_restantes)
         # v6.16 F2 (criterio 35): checkpoint tras procesar el bloque (haya
         # ido o no a Nivel 3 — el estado fisico pudo cambiar).

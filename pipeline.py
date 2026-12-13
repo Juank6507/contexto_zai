@@ -285,10 +285,11 @@ class ContextoPipeline:
                 # v6.18 Fix (spec §3.1): collect_responses previo al
                 # enriquecimiento — integrar respuestas de pending_tasks
                 # que el agente CZAI pudo haber ejecutado entre corridas.
-                ContextoPipeline.collect_responses(
-                    workspace_dir=workspace_dir,
-                    is_chat_chronological=True,
-                )
+                # v7.7 P3-1: collect_responses es bajo demanda, no automático
+                # ContextoPipeline.collect_responses(
+                #     workspace_dir=workspace_dir,
+                #     is_chat_chronological=True,
+                # )
                 # v7.2 F8: P3 fin — resultado=OK.
                 _t_p3_end = time.time()
                 pipeline_pasos.info("P3 fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
@@ -301,7 +302,8 @@ class ContextoPipeline:
 
             # v7.2 F8: P14 inicio — cascada W1+W2+W3 con bucle D7.
             _t_p14 = time.time()
-            pipeline_pasos.info("P14 inicio timestamp=%.3f", _t_p14)
+            # v7.7 P3-2: P14 eliminado (residual)
+            # pipeline_pasos.info("P14 inicio timestamp=%.3f", _t_p14)
             try:
                 # v6.2: post-procesar bloques con fallback al agente si el proxy Z.ai falla
                 # v6.14: paso P14 del proceso de 19 pasos.
@@ -1520,10 +1522,11 @@ class ContextoPipeline:
                 _t_p7 = time.time()
                 pipeline_pasos.info("P7 inicio timestamp=%.3f", _t_p7)
                 try:
-                    ContextoPipeline.collect_responses(
-                        workspace_dir=workspace,
-                        is_chat_chronological=False,
-                    )
+                    # v7.7 P3-1: collect_responses es bajo demanda, no automático
+                # ContextoPipeline.collect_responses(
+                #     workspace_dir=workspace,
+                #     is_chat_chronological=False,
+                # )
                     # v7.5 F7 (D10): I/O data en P7 fin.
                     _paso_fin(7, _t_p7, ok=True, extra=(
                         f" datos_entrada=workspace_dir={workspace} "
@@ -2007,7 +2010,8 @@ class ContextoPipeline:
             # v7.0 modularización: delega a CicloW3.collect_responses() que
             # es la implementación real. Esta wrapper se mantiene por
             # compatibilidad con código externo que llama
-            # ``ContextoPipeline.collect_responses()``.
+            # ``# v7.7 P3-1: collect_responses es bajo demanda, no automático
+                # ContextoPipeline.collect_responses()``.
             return CicloW3.collect_responses(
                 workspace_dir=workspace_dir,
                 is_chat_chronological=is_chat_chronological,
@@ -2306,8 +2310,10 @@ def collect_responses(
     workspace_dir: Path | str = WORKSPACE_OUTPUT_DIR,
     is_chat_chronological: bool = True,
 ) -> dict:
-    """v6.11 F5: Wrapper que delega a ContextoPipeline.collect_responses()."""
-    return ContextoPipeline.collect_responses(workspace_dir=workspace_dir, is_chat_chronological=is_chat_chronological)
+    """v6.11 F5: Wrapper que delega a # v7.7 P3-1: collect_responses es bajo demanda, no automático
+                # ContextoPipeline.collect_responses()."""
+    return # v7.7 P3-1: collect_responses es bajo demanda, no automático
+                # ContextoPipeline.collect_responses(workspace_dir=workspace_dir, is_chat_chronological=is_chat_chronological)
 
 
 # -- v4.0: Ampliación de contexto desde fuentes externas (M9) ----------------

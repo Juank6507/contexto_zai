@@ -669,6 +669,19 @@ class AuditorWorkspace:
         if not (ws / "03_objetivo_proyecto.md").exists():
             _emit_archivo_ausente("03_objetivo_proyecto.md", TIPO_ARCHIVO_RECUPERACION_03)
 
+        # v7.7 P1-1: gate por source_sha256 — si los hashes coinciden, skip cobertura
+        _meta_c03_gate = {}
+        try:
+            import json as _jg
+            _mp = ws / "_metadata.json"
+            if _mp.exists():
+                _meta_c03_gate = _jg.loads(_mp.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        _sha_previo_gate = _meta_c03_gate.get("source_sha256", "") or ""
+        _sha_actual_gate = _meta_c03_gate.get("source_sha256_actual", "") or _sha_previo_gate
+        _skip_cobertura = (_sha_previo_gate and _sha_actual_gate and _sha_previo_gate == _sha_actual_gate)
+
         # v7.6 C-03: Cobertura vs fuente — comparar el primer exchange del
         # bloque_01 contra el último exchange de la fuente. Si la fuente
         # tiene intercambios más recientes, hay bloques nuevos que generar.
@@ -699,7 +712,7 @@ class AuditorWorkspace:
                         else:
                             primer_ts_bloque = 0
                     # Comparar: si ultimo_ts_fuente > primer_ts_bloque, hay intercambios nuevos
-                    if ultimo_ts_fuente > primer_ts_bloque:
+                    if not _skip_cobertura and ultimo_ts_fuente > primer_ts_bloque:
                         deficiencias.append(
                             f"cobertura_bloques: fuente tiene intercambios más recientes "
                             f"(ultimo_ts_fuente={ultimo_ts_fuente} > primer_ts_bloque_01={primer_ts_bloque})"

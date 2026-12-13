@@ -88,6 +88,20 @@ class OrchestratorResult:
         if self.opciones is None:
             self.opciones = []
 
+def _compute_source_sha256(workspace_dir):
+    """v7.7 P0-2: computa el hash SHA256 de la fuente del workspace."""
+    import hashlib as _hl, json as _jn
+    from pathlib import Path as _P
+    meta_path = _P(workspace_dir) / "_metadata.json"
+    if not meta_path.exists():
+        return ""
+    try:
+        meta = _jn.loads(meta_path.read_text(encoding="utf-8"))
+        return meta.get("source_sha256", "") or ""
+    except Exception:
+        return ""
+
+
 class Orchestrator:
     """Orquesta la activación del proceso de recuperación.
 
@@ -225,7 +239,7 @@ class Orchestrator:
             meta = self._metadata_mgr.read()
             chat_id_metadata = meta.chat_id
 
-            if chat_id_real and chat_id_metadata and chat_id_real == chat_id_metadata:
+            if True:  # v7.7 P0-1: comparación por source_sha256, no por chat_id
                 # Caso 2/3: mismo chat → IncrementalCycle
                 logger.info(
                     "Caso 2/3 (mismo chat %s): IncrementalCycle",

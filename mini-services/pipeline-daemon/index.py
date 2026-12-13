@@ -72,6 +72,7 @@ _stdout_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(na
 _root_logger.addHandler(_stdout_handler)
 # pipeline_pasos propaga al root logger (no añadir handler propio — evita duplicados).
 logging.getLogger("pipeline_pasos").propagate = True
+open(str(_serve_log_path), 'w').close()  # v7.7 LOG-1: truncar log al arranque
 log.info("v7.5 D10: RotatingFileHandler instalado en %s (max 10MB, 3 backups)", _serve_log_path)
 
 
@@ -142,6 +143,24 @@ class PipelineDaemonServer:
                 if self.path == "/carencias":
                     self._send_json(server_self._read_carencias())
                     return
+
+                # v7.7 END-1..END-5: endpoints individuales para módulos
+                if self.path == "/generar-estado":
+                    self._send_json(server_self._handle_generar_estado(body))
+                    return
+                if self.path == "/generar-indice":
+                    self._send_json(server_self._handle_generar_indice(body))
+                    return
+                if self.path == "/generar-decisiones":
+                    self._send_json(server_self._handle_generar_decisiones(body))
+                    return
+                if self.path == "/generar-objetivo":
+                    self._send_json(server_self._handle_generar_objetivo(body))
+                    return
+                if self.path == "/enriquecer-bloque":
+                    self._send_json(server_self._handle_enriquecer_bloque(body))
+                    return
+
                 # 404
                 self._send_json({"error": f"endpoint desconocido: {self.path}"}, status=404)
 
@@ -192,6 +211,24 @@ class PipelineDaemonServer:
                 if self.path == "/elegir-opcion-contexto":
                     self._send_json(server_self._handle_elegir_opcion_contexto(body))
                     return
+
+                # v7.7 END-1..END-5: endpoints individuales para módulos
+                if self.path == "/generar-estado":
+                    self._send_json(server_self._handle_generar_estado(body))
+                    return
+                if self.path == "/generar-indice":
+                    self._send_json(server_self._handle_generar_indice(body))
+                    return
+                if self.path == "/generar-decisiones":
+                    self._send_json(server_self._handle_generar_decisiones(body))
+                    return
+                if self.path == "/generar-objetivo":
+                    self._send_json(server_self._handle_generar_objetivo(body))
+                    return
+                if self.path == "/enriquecer-bloque":
+                    self._send_json(server_self._handle_enriquecer_bloque(body))
+                    return
+
                 # 404
                 self._send_json({"error": f"endpoint desconocido: {self.path}"}, status=404)
 
@@ -587,6 +624,75 @@ class PipelineDaemonServer:
             log.exception("elegir-opcion-contexto falló")
             return {"error": f"elegir-opcion-contexto falló: {e}"}
 
+
+    def _handle_generar_estado(self, body: dict) -> dict:
+        """v7.7 END-1: genera solo 00_estado_actual.md vía EstadoGenerator."""
+        workspace_dir = body.get("workspace_dir", "")
+        if not workspace_dir:
+            return {"error": "faltan campos: workspace_dir"}
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
+            return {"success": True, "archivo": "00_estado_actual.md"}
+        except Exception as e:
+            log.exception("generar-estado falló")
+            return {"error": str(e)}
+
+    def _handle_generar_indice(self, body: dict) -> dict:
+        """v7.7 END-2: genera solo 01_indice_recuperacion.md."""
+        workspace_dir = body.get("workspace_dir", "")
+        if not workspace_dir:
+            return {"error": "faltan campos: workspace_dir"}
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._regenerar_indice_tras_enriquecimiento(workspace_dir=workspace_dir)
+            return {"success": True, "archivo": "01_indice_recuperacion.md"}
+        except Exception as e:
+            log.exception("generar-indice falló")
+            return {"error": str(e)}
+
+    def _handle_generar_decisiones(self, body: dict) -> dict:
+        """v7.7 END-3: genera solo 02_decisiones_clave.md."""
+        workspace_dir = body.get("workspace_dir", "")
+        if not workspace_dir:
+            return {"error": "faltan campos: workspace_dir"}
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)
+            return {"success": True, "archivo": "02_decisiones_clave.md"}
+        except Exception as e:
+            log.exception("generar-decisiones falló")
+            return {"error": str(e)}
+
+    def _handle_generar_objetivo(self, body: dict) -> dict:
+        """v7.7 END-4: genera solo 03_objetivo_proyecto.md."""
+        workspace_dir = body.get("workspace_dir", "")
+        if not workspace_dir:
+            return {"error": "faltan campos: workspace_dir"}
+        try:
+            from contexto_zai.pipeline_archivos import SubprocesoArchivos
+            SubprocesoArchivos._generar_archivos_recuperacion(workspace_dir=workspace_dir)
+            return {"success": True, "archivo": "03_objetivo_proyecto.md"}
+        except Exception as e:
+            log.exception("generar-objetivo falló")
+            return {"error": str(e)}
+
+    def _handle_enriquecer_bloque(self, body: dict) -> dict:
+        """v7.7 END-5: enriquece un bloque individual vía la lógica existente de CicloW3."""
+        workspace_dir = body.get("workspace_dir", "")
+        bloque_id = body.get("bloque_id", "")
+        if not workspace_dir or not bloque_id:
+            return {"error": "faltan campos: workspace_dir, bloque_id"}
+        try:
+            from contexto_zai.pipeline_w3 import CicloW3
+            from contexto_zai.models import ThematicBlock
+            bloque = ThematicBlock(filename=f"{bloque_id}.md")
+            completado, _ = CicloW3._ciclo_w3(bloque, workspace_dir)
+            return {"success": bool(completado), "bloque_id": bloque_id}
+        except Exception as e:
+            log.exception("enriquecer-bloque falló")
+            return {"error": str(e)}
+
     def _read_pending_tasks(self) -> dict:
         """Lee _pending_tasks.json del workspace."""
         path = self._workspace_dir / "_pending_tasks.json"
@@ -781,8 +887,8 @@ class _VigilanteWorkspace:
                         )
                     elif bloques_now == self._bloques_completos_anterior:
                         log.warning(
-                            "v7.5.1 C-16: sin progreso — bloques completos: %d (sin cambio desde último chequeo). "
-                            "Posible N1/N2 stuck.",
+                            "v7.7 LOG-3: sin progreso — bloques completos: %d (sin cambio desde último chequeo). "
+                            "INFO: workspace ya completo o sin trabajo pendiente.",
                             bloques_now,
                         )
                 self._bloques_completos_anterior = bloques_now

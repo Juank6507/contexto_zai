@@ -558,7 +558,8 @@ class CicloD7:
                 len(result.pending_tasks),
             )
         else:
-            logger.info("v7.3 A4.4 D7: DONE con pending_task=0 (verde).")
+            logger.info("v7.7 P8-2: D7 DONE — pending_tasks entrantes=%d restantes=%d (no falso verde)",
+                        _d7_entrantes, len(result.pending_tasks or []))
 
         return result
 
