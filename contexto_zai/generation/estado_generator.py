@@ -1162,8 +1162,8 @@ no esperar a que el Director lo confirme.
     # -- v4.3: Secciones nuevas G0.A, G0.B, G1 ----------------------
 
     def _build_g0_a(self) -> str:
-        """v4.3 → v7.2 F4 (item 10): Sección G0.A — espejo de la sección
-        G0.A del ``03_objetivo_proyecto.md``.
+        """v4.3 → v7.2 F4 (item 10) → v7.8 Task 6c: Sección G0.A — referencia
+        al contenido de ``03_objetivo_proyecto.md``.
 
         Lee ``03_objetivo_proyecto.md`` del workspace y extrae **solo la
         sección ``## G0.A``** (desde el marcador ``## G0.A`` hasta el
@@ -1172,26 +1172,29 @@ no esperar a que el Director lo confirme.
         que devolvía todo el 03 como G0.A — cuando 03 tiene las 4
         secciones, G0.A en 00 incluía también G0.B/G0.C/procedimiento).
 
-        Si el 03 no existe, devuelve ``""`` (cadena vacía) — la
-        auditoría (F5) detecta la carencia y encola ``pending_task`` con
-        ``tipo="objetivo_proyecto"``. Si el 03 existe pero no contiene el
-        marcador ``## G0.A``, también devuelve ``""`` (la auditoría
-        detecta que falta la sección).
+        v7.8 Task 6c: si el 03 no existe o no contiene la sección G0.A,
+        devuelve una referencia markdown al archivo (no un texto
+        hardcodeado ni un placeholder). La referencia es siempre la misma:
+        ``Ver [03_objetivo_proyecto.md](03_objetivo_proyecto.md).`` — el
+        agente CZAI abre el archivo referenciado para obtener el detalle.
 
         Antes (v4.3-v7.1): ``return objetivo_path.read_text(...).strip()``
         — devolvía TODO el 03 como G0.A. v7.2 F4 extrae solo la sección.
         """
         if not self._workspace_dir:
-            return ""
+            return "Ver [03_objetivo_proyecto.md](03_objetivo_proyecto.md)."
         objetivo_path = self._workspace_dir / "03_objetivo_proyecto.md"
         if not objetivo_path.exists():
-            logger.info("D9: 03_objetivo_proyecto.md no existe — el subproceso de archivos lo creará")
-            return ""
+            logger.info(
+                "v7.8 Task 6c: 03_objetivo_proyecto.md no existe — G0.A devuelve "
+                "referencia markdown al archivo (el subproceso de archivos lo creará)."
+            )
+            return "Ver [03_objetivo_proyecto.md](03_objetivo_proyecto.md)."
         try:
             contenido = objetivo_path.read_text(encoding="utf-8")
         except Exception as e:
             logger.warning("G0.A: no se pudo leer 03_objetivo_proyecto.md: %s", e)
-            return ""
+            return "Ver [03_objetivo_proyecto.md](03_objetivo_proyecto.md)."
 
         # v7.2 F4 (item 10): extraer solo la sección ``## G0.A`` hasta el
         # siguiente ``## G0.B`` (o ``## G0.C`` o ``## Procedimiento`` o
@@ -1202,10 +1205,10 @@ no esperar a que el Director lo confirme.
         match_inicio = _re_g0a.search(r"(?m)^##\s*G0\.A\b", contenido)
         if not match_inicio:
             logger.warning(
-                "v7.2 F4: 03_objetivo_proyecto.md no contiene la sección '## G0.A' — "
-                "G0.A en 00 queda vacía (la auditoría la detectará como carencia)."
+                "v7.8 Task 6c: 03_objetivo_proyecto.md no contiene la sección '## G0.A' — "
+                "G0.A devuelve referencia al archivo."
             )
-            return ""
+            return "Ver [03_objetivo_proyecto.md](03_objetivo_proyecto.md)."
         # Localizar el fin: el siguiente marcador ``## G0.B``, ``## G0.C``,
         # ``## Procedimiento`` o fin de archivo.
         inicio = match_inicio.start()
@@ -1722,98 +1725,57 @@ no esperar a que el Director lo confirme.
             return None
 
     def _build_g0_b(self, tema_actual: str = "") -> str:
-        """v6.4 F3 (fix): Sección G0.B — Síntesis = RESUMEN del bloque del tema activo.
+        """v7.8 Task 6a: G0.B = SOLO el RESUMEN del bloque_01 (el más actual).
 
-        Recibe ``tema_actual`` directamente desde ``generate()`` (donde se calcula
-        a partir del último intercambio real), en vez de adivinarlo del metadata.
+        Antes (v6.4-v7.7): iteraba todos los bloques del tema activo y
+        concatenaba N RESUMEN separados por ``---``. Eso hacía que G0.B
+        tuviera hasta 22 resúmenes (uno por bloque) en workspaces grandes.
 
-        Si el tema está en 1 bloque → G0.B = ese RESUMEN.
-        Si el tema está en N bloques → G0.B = concatenación de N RESUMEN separados por ---.
-        Si no hay bloques con RESUMEN → G0.B = aviso.
+        v7.8: G0.B lee ÚNICAMENTE ``bloque_01.md`` y extrae su RESUMEN (la
+        primera línea que empieza con ``RESUMEN:``). Si el bloque no tiene
+        RESUMEN o no existe, devuelve un aviso. El parámetro ``tema_actual``
+        se mantiene por compatibilidad con la firma pero NO se usa — el
+        bloque_01 siempre contiene el contexto más reciente.
+
+        Args:
+            tema_actual: ignorado (v7.8 — siempre bloque_01).
+
+        Returns:
+            Texto con el RESUMEN del bloque_01, o un aviso si no hay.
         """
         if not self._workspace_dir:
             return "Síntesis no disponible (sin workspace_dir)."
 
         from pathlib import Path as _Path
         ws = _Path(self._workspace_dir)
+        bloque_01 = ws / "bloque_01.md"
+        if not bloque_01.exists():
+            return "Síntesis no disponible (sin bloque_01)."
 
-        # v6.4 F3 fix: usar el tema_actual que viene de generate(), no adivinarlo del metadata.
-        tema_a_buscar = tema_actual
-        if not tema_a_buscar:
-            # v7.2 F4 (item 10): fallback por ``ultimo_timestamp`` en vez
-            # de ``list(tema_a_archivo.keys())[0]`` (que devolvía el primer
-            # tema alfabéticamente, NO el del bloque más reciente).
-            #
-            # El tema activo es el cuyo archivo contiene el bloque físico
-            # más reciente (mayor ``end_timestamp`` entre sus exchanges).
-            # Se identifica iterando ``tema_a_archivo`` y, para cada tema,
-            # leyendo los ``bloque_*.md`` que lista para obtener el
-            # ``end_timestamp`` del bloque (parseado del header o del
-            # último exchange del bloque).
-            tema_a_buscar = self._tema_activo_por_timestamp(ws)
-            if tema_a_buscar:
-                logger.info(
-                    "v7.2 F4: tema activo por ultimo_timestamp=%r "
-                    "(fallback cuando tema_actual es vacío).",
-                    tema_a_buscar,
-                )
-
-        if not tema_a_buscar:
-            return "Síntesis no disponible (sin tema activo identificado)."
-
-        # Buscar bloques que contienen el tema activo
-        bloques_con_tema: list[str] = []
         try:
-            import json as _json
-            meta_path = ws / "_metadata.json"
-            if meta_path.exists():
-                meta = _json.loads(meta_path.read_text(encoding="utf-8"))
-                tema_a_archivo = meta.get("tema_a_archivo", {})
-                archivos = tema_a_archivo.get(tema_a_buscar, [])
-                if isinstance(archivos, str):
-                    archivos = [archivos]
-                bloques_con_tema = archivos
-        except Exception:
-            pass
+            content = bloque_01.read_text(encoding="utf-8", errors="ignore")
+        except Exception as e:
+            logger.warning("v7.8 Task 6a: no se pudo leer bloque_01.md: %s", e)
+            return "Síntesis no disponible (no se pudo leer bloque_01)."
 
-        if not bloques_con_tema:
-            # Buscar por header en los archivos
-            for p in sorted(ws.glob("bloque_*.md")):
-                try:
-                    content = p.read_text(encoding="utf-8")
-                    for line in content.split("\n"):
-                        if line.startswith("# Bloque tematico:") or line.startswith("# Bloque temático:") or line.startswith("# Bloque cronológico"):
-                            temas_str = line.split(":", 1)[1].strip()
-                            if tema_a_buscar in [t.strip() for t in temas_str.split(",")]:
-                                bloques_con_tema.append(p.name)
-                            break
-                except Exception:
-                    continue
+        # El RESUMEN: vive al inicio del archivo, en la primera línea. Cuando
+        # el bloque fue enriquecido por el W3, el RESUMEN ocupa hasta el
+        # primer separador ``\n\n---\n\n`` (después de ese separador viene
+        # ``# Bloque temático 01`` + cuerpo del bloque).
+        if not content.startswith("RESUMEN:"):
+            return "Síntesis no disponible (bloque_01 sin RESUMEN)."
 
-        if not bloques_con_tema:
-            return f"Síntesis no disponible (no se encontraron bloques para el tema '{tema_a_buscar}')."
-
-        # Leer el RESUMEN: al inicio de cada bloque encontrado
-        resumenes: list[str] = []
-        for bloque_name in bloques_con_tema:
-            bloque_path = ws / bloque_name
-            if not bloque_path.exists():
-                continue
-            try:
-                content = bloque_path.read_text(encoding="utf-8")
-                first_line = content.split("\n", 1)[0].strip()
-                if first_line.startswith("RESUMEN:"):
-                    resumen_text = first_line[len("RESUMEN:"):].strip()
-                    resumenes.append(f"**{bloque_name}:** {resumen_text}")
-                else:
-                    resumenes.append(f"**{bloque_name}:** (sin RESUMEN generado aún)")
-            except Exception as e:
-                logger.warning("v6.4 F3: no se pudo leer %s: %s", bloque_name, e)
-
-        if not resumenes:
-            return f"Síntesis no disponible (los bloques del tema '{tema_a_buscar}' no tienen RESUMEN)."
-
-        return "\n\n---\n\n".join(resumenes)
+        # Extraer el RESUMEN: hasta el primer ``---`` separador o fin de línea.
+        parts = content.split("\n\n---\n\n", 1)
+        resumen_raw = parts[0]
+        # Quitar el prefijo ``RESUMEN:`` y normalizar whitespace.
+        if resumen_raw.startswith("RESUMEN:"):
+            resumen_text = resumen_raw[len("RESUMEN:"):].strip()
+        else:
+            resumen_text = resumen_raw.strip()
+        if not resumen_text:
+            return "Síntesis no disponible (bloque_01 sin RESUMEN)."
+        return resumen_text
 
     def _build_g1(self) -> str:
         """v4.3: Sección G1 — Guía de uso del contexto (texto fijo).

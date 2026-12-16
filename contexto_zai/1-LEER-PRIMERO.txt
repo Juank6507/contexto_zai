@@ -1,0 +1,152 @@
+============================================================
+  CZAI v7.8 — ThreadingHTTPServer + Caso 4 terminal + 00/03 sin placeholders
+============================================================
+
+Este zip contiene la entrega COMPLETA de CZAI v7.8.
+No necesitas nada más. Todo está adentro.
+
+------------------------------------------------------------
+  QUÉ HAY EN ESTE ZIP
+------------------------------------------------------------
+
+Este zip tiene 3 cosas en la raíz del repo contexto_zai/:
+
+1. Este archivo de instrucciones (1-LEER-PRIMERO.txt)
+
+2. update_czai.ps1 — script PowerShell de entrega (v1.5.4)
+   Ejecuta la verificación de contenido + Windows + previas + cierre.
+   Cubre los 12 pasos del Director: Find-Zip, Find-Repo,
+   Confirm-Values, Remove-RepoLocal, Expand-Zip, Test-* (C1-C8),
+   Emit-TxtInforme, Re-CleanAndExpand, GitCommit+Push, DiffCheck.
+   Incluye 10 tests nuevos v7.8 (Tasks 1-6 verificados por grep AST).
+
+3. El repositorio COMPLETO de contexto_zai (entrega meta-proyecto:
+   todos los archivos, modificados o no, con reemplazo total en la
+   PC del Director).
+
+4. MANIFIESTO_ENTREGA.txt — SHA256 del zip + SHA256 por archivo
+   incluido. El script lo valida con umbral cero (C2).
+
+------------------------------------------------------------
+  QUÉ CONTIENE ESTA ACTUALIZACIÓN (v7.8)
+------------------------------------------------------------
+
+v7.8 cierra 6 tareas detectadas en el Gauntlet v7.7.1 sobre el
+workspace real de contexto_recuperacion (22 bloques, chat_id
+1587a945-1eb0-405a-ad0f-d9a00fa9ae6c, source_sha256=bc32a358...).
+
+TASK 1 — ThreadingHTTPServer (foundational):
+  pipeline-daemon/index.py cambia HTTPServer por ThreadingHTTPServer.
+  Antes: el /health colgaba cuando el pipeline corría en el mismo
+  proceso (HTTPServer es single-threaded bloqueante). Ahora: cada
+  request se atiende en su propio thread. + threading.Lock para
+  proteger writes concurrentes a _daemon_status.json y
+  _pending_tasks.json. /health responde en <10ms.
+
+TASK 2 — Pipeline respeta Caso 4 como terminal:
+  pipeline.py detiene el pipeline tras orch.activate() cuando
+  reason="workspace_exists_chat_id_differs". Antes: el pipeline
+  seguía corriendo P3/P14/Paso4/Paso5 aunque el Director debía
+  decidir. Ahora: log "[Paso 1] Caso 4 detectado — pipeline se
+  detiene, esperando al Director (POST /elegir-opcion-contexto)" y
+  return inmediato. _daemon_status.json queda con
+  status="waiting_for_agent" + 4 opciones.
+
+TASK 3 — Caso 4 cuando fuente externa + misma:
+  process/orchestrator.py detecta daemon_startup (trigger=explicito
+  + reason=daemon_startup) y SIEMPRE va a Caso 4 cuando el workspace
+  existe, sin importar si source_sha256 coincide. Antes: el
+  source_sha256 matcheaba → Caso 2/3 (IncrementalCycle) → fallaba
+  sin JWT. Ahora: daemon_startup respeta la invariante (f) — el
+  Director debe decidir. + bypass JWT gate cuando daemon_startup u
+  opcion_elegida_N (daemon no extrae del chat, sólo audita y
+  genera archivos).
+
+TASK 4 — cobertura_bloques no dispara cuando hashes coinciden:
+  pipeline_auditoria.py corrige el bug v7.7.1 T4 donde
+  _sha_actual_gate caía a sha_previo (gate trivialmente True cuando
+  source_sha256_actual faltaba). Ahora exige AMBOS hashes presentes
+  e iguales. Envuelve TODO el bloque C-03 (timestamp compare +
+  _comparar_bloque_01_con_fuente) en "if not _skip_cobertura".
+  Log: "v7.8 Task 4: misma fuente — cobertura_bloques NO se evalúa."
+
+TASK 5 — Eliminar P14 del código:
+  pipeline.py comenta el call a CicloW3._enriquecer_bloques_post_run
+  y los marcadores "[Paso 3] enriquecimiento inicio/fin". El
+  enriquecimiento vive en P3 (Paso 4). grep "P14" serve.log → 0.
+
+TASK 6 — 00 y 03 sin placeholders (la más dura):
+  6a: estado_generator._build_g0_b lee SOLO bloque_01.md (no itera
+      22 bloques del tema activo). G0.B = RESUMEN del bloque_01.
+  6b: exchange_builder.build_from_workspace extrae el tema real del
+      header "**Temas en este archivo:**" y lo asigna a cada
+      Exchange.topic. Tema activo en 00 ya no es "general".
+  6c: estado_generator._build_g0_a devuelve referencia markdown al
+      03_objetivo_proyecto.md cuando no existe o no tiene la sección
+      G0.A (no texto hardcodeado ni placeholder).
+  6d: pipeline_archivos._generar_objetivo_con_llm tiene fallback
+      determinista (bloque_01 RESUMEN) cuando el LLM no está
+      disponible. pipeline.py fuerza regeneración de 00/01/02/03
+      cuando daemon_origin (opcion_elegida_N). orchestrator entra
+      en modo "files_only" cuando daemon_origin + no JWT (salta el
+      ciclo, va directo a Paso 4).
+  6e: validadores Crítico corregidos:
+      - "estado" pide G0.A + G0.B + G1 (NO G0.C — esa sección vive
+        en 03_objetivo_proyecto.md).
+      - "indice" acepta "Índice" o "Indice" o "bloque_" como
+        evidencia de contenido.
+      - "decisiones" acepta "Decisión" o "Decision" como substring.
+
+------------------------------------------------------------
+  TESTS EN WORKSPACE REAL (validación sandbox)
+------------------------------------------------------------
+
+Ejecutados sobre /home/z/my-project/contexto_recuperacion (22
+bloques, chat_id 1587a945-1eb0-405a-ad0f-d9a00fa9ae6c):
+
+1. Daemon arranca, /health → 200 en 7ms.
+2. _daemon_status.json → status="waiting_for_agent", 4 opciones.
+3. grep "P14" serve.log → 0 resultados.
+4. grep "cobertura_bloques detectada" serve.log → 0 resultados.
+5. _pending_tasks.json → 0 tareas con tipo=cobertura_bloques.
+6. POST /elegir-opcion-contexto opcion=2 →
+   {"success": true, "cycle_used": "files_only", "pending_tasks_count": 0}
+7. 00_estado_actual.md (36KB):
+   - Tema activo: "contexto_compresion" (real, no "general")
+   - G0.B = 1 párrafo (RESUMEN del bloque_01)
+   - 0 placeholders __*__
+   - G0.A = sección G0.A de 03_objetivo_proyecto.md (mirror)
+8. 03_objetivo_proyecto.md (1.9KB):
+   - G0.B = 1026 chars (LLM generado vía cascada N2 proxy Z.ai)
+   - 0 placeholders __*__
+   - G0.A, G0.B, G0.C secciones presentes
+
+------------------------------------------------------------
+  CÓMO APLICAR LA ENTREGA (Director)
+------------------------------------------------------------
+
+1. Descarga contexto_zai_v7.8.zip a Descargas de Windows.
+2. Ejecuta update_czai.ps1 en PowerShell (doble click o
+   `powershell -ExecutionPolicy Bypass -File update_czai.ps1`).
+3. El script hace los 12 pasos del Director automáticamente:
+   - Detecta el zip y el repo local (C:\Python\Proyectos\contexto_zai)
+   - Limpia el repo local (conservando .git)
+   - Descomprime el zip
+   - Ejecuta las pruebas C1-C8 + 10 tests nuevos v7.8
+   - Si todo pasa (umbral cero): git commit + push a GitHub
+   - Genera VEREDICTO_ENTREGA_contexto_zai_v7.8.json y
+     DIFF_ENTREGA_contexto_zai_v7.8.txt en Descargas
+4. Si algo falla: el script emite PROBLEMA_ENTREGA_contexto_zai_v7.8.txt
+   con el detalle. La entrega NO se aplica (umbral cero).
+
+------------------------------------------------------------
+  DEPENDENCIAS
+------------------------------------------------------------
+
+- Python 3.10+ (con pathlib, dataclasses, pydantic v2)
+- ZaiLLM con proxy en http://localhost:3000/api/zai-proxy/v1/chat/completions
+  (necesario para LLM cascada; si no está, los archivos 00/03 se
+  generan con fallback determinista — bloque_01 RESUMEN como G0.B).
+- JWT del Director en ~/.czai/credentials.json (opcional para daemon
+  startup; el bypass daemon_startup+opcion_elegida_N permite operar
+  sin JWT en modo files-only).

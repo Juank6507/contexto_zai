@@ -242,7 +242,17 @@ class ContextoPipeline:
                     pipeline_pasos.info("[Paso 0] previos (JWT) fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
                                         _t_p1_end, (_t_p1_end - _t_p1) * 1000)
 
-            if not jwt:
+            # v7.8 Task 3: bypass JWT gate when reason=daemon_startup or
+            # opcion_elegida_N (Director chose an option after Caso 4). The
+            # daemon starts standalone (no chat session active) — it just
+            # inspects the workspace and reports Caso 4 if needed. Without
+            # this bypass, the daemon never reaches activate() when JWT is
+            # missing (sandbox without bookmarklet connection).
+            _is_daemon_origin = (
+                reason == "daemon_startup"
+                or str(reason).startswith("opcion_elegida_")
+            )
+            if not jwt and not _is_daemon_origin:
                 # Sin JWT no se puede continuar. Devolver error claro en vez de
                 # fallar con HTTP 401 sin explicación.
                 error_result = OrchestratorResult(
@@ -250,6 +260,12 @@ class ContextoPipeline:
                     error="No hay JWT disponible. Pedí al Director que reconecte CZAI desde el sandbox (botón 'Conectar CZAI' en el Preview Panel).",
                 )
                 return error_result
+            if not jwt and _is_daemon_origin:
+                logger.warning(
+                    "v7.8 Task 3: %s sin JWT — bypass de la puerta JWT para "
+                    "alcanzar Orchestrator.activate() (sin invocar la API del chat).",
+                    reason,
+                )
 
             # v7.2 F8: P2 inicio — Orchestrator construction + activate.
             _t_p2 = time.time()
@@ -278,6 +294,23 @@ class ContextoPipeline:
                                     _t_p2_end, (_t_p2_end - _t_p2) * 1000, e)
                 raise
 
+            # v7.8 Task 2: Caso 4 es terminal — detener el pipeline y esperar
+            # al Director. Cuando ``orch.activate()`` devuelve
+            # ``reason="workspace_exists_chat_id_differs"``, NO se continúa
+            # con P3/P14/Paso4/Paso5/etc — el Director debe elegir una de las
+            # 4 opciones vía ``POST /elegir-opcion-contexto``.
+            if getattr(result, "reason", "") == "workspace_exists_chat_id_differs":
+                pipeline_pasos.info(
+                    "[Paso 1] Caso 4 detectado — pipeline se detiene, esperando al Director "
+                    "(POST /elegir-opcion-contexto)."
+                )
+                return result
+
+            # v7.8 Task 5 (P3-2): P14 eliminado del pipeline — el enriquecimiento
+            # vive en P3 (SubprocesoArchivos). El bloque P14 que llamaba a
+            # ``CicloW3._enriquecer_bloques_post_run`` está removido: ese
+            # método generaba loops muertos y el W3 real está en el Paso 4.
+            # Marcadores P14 inicio/fin eliminados (no aparecen en serve.log).
             # v7.2 F8: P3 inicio — collect_responses (previo al enriquecimiento).
             _t_p3 = time.time()
             pipeline_pasos.info("P3 inicio timestamp=%.3f", _t_p3)
@@ -300,27 +333,14 @@ class ContextoPipeline:
                 pipeline_pasos.info("P3 fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
                                     _t_p3_end, (_t_p3_end - _t_p3) * 1000, e)
 
-            # v7.2 F8: P14 inicio — cascada W1+W2+W3 con bucle D7.
-            _t_p14 = time.time()
-            # v7.7 P3-2: P14 eliminado (residual)
-            # pipeline_pasos.info("[Paso 3] enriquecimiento inicio timestamp=%.3f", _t_p14)
-            try:
-                # v6.2: post-procesar bloques con fallback al agente si el proxy Z.ai falla
-                # v6.14: paso P14 del proceso de 19 pasos.
-                result = CicloW3._enriquecer_bloques_post_run(
-                    result=result,
-                    workspace_dir=workspace_dir,
-                    chat_label=chat_label,
-                )
-                # v7.2 F8: P14 fin — resultado=OK.
-                _t_p14_end = time.time()
-                pipeline_pasos.info("[Paso 3] enriquecimiento fin timestamp=%.3f duracion_ms=%.0f resultado=OK",
-                                    _t_p14_end, (_t_p14_end - _t_p14) * 1000)
-            except Exception as e:
-                # v7.2 F8: P14 fin — resultado=FALLO.
-                _t_p14_end = time.time()
-                pipeline_pasos.info("[Paso 3] enriquecimiento fin timestamp=%.3f duracion_ms=%.0f resultado=FALLO error=%s",
-                                    _t_p14_end, (_t_p14_end - _t_p14) * 1000, e)
+            # v7.8 Task 5: P14 eliminado — el enriquecimiento vive en P3 (Paso 4).
+            # Antes: ``CicloW3._enriquecer_bloques_post_run(result=result, ...)``.
+            # v7.7 P3-2: P14 eliminado del pipeline — NO se llama.
+            # result = CicloW3._enriquecer_bloques_post_run(
+            #     result=result,
+            #     workspace_dir=workspace_dir,
+            #     chat_label=chat_label,
+            # )
 
             # v7.6 F4 (C-01.1, C-07) — Paso 4: W3 #1.
             # El W3 #1 consume ``result.pending_tasks`` (poblado por F2 tras
@@ -395,6 +415,17 @@ class ContextoPipeline:
                     except Exception as _e_t10b:
                         logger.warning("v7.7.1 T10: _hay_intercambios_nuevos falló: %s", _e_t10b)
                         _hay_nuevos_t10 = True  # default: regenerar (safe)
+                # v7.8 Task 6d: cuando el daemon eligió opción 2 (Director
+                # forzó regeneración tras Caso 4), regenerar los 4 archivos
+                # SIEMPRE — el guard T10 "no hay intercambios nuevos" no
+                # aplica cuando el Director pidió explícitamente regenerar.
+                if _is_daemon_origin and not _hay_nuevos_t10:
+                    logger.info(
+                        "v7.8 Task 6d: daemon_origin (%s) — forzando regeneración "
+                        "de 00/01/02/03 aunque no haya intercambios nuevos.",
+                        reason,
+                    )
+                    _hay_nuevos_t10 = True
                 if _hay_nuevos_t10:
                     # P18: consolidar decisiones del LLM en 02_decisiones_clave.md.
                     SubprocesoArchivos._consolidar_decisiones_llm(workspace_dir=workspace_dir)

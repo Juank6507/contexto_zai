@@ -1377,6 +1377,7 @@ class SubprocesoArchivos:
 
         # 3. Invocar LLM vía cascada generacion.
         g0b_content = ""
+        _llm_failed = False
         try:
             from contexto_zai.pipeline_cascada import CascadaAccesoLLM
             _cascada = CascadaAccesoLLM(workspace_dir=ws)
@@ -1389,11 +1390,45 @@ class SubprocesoArchivos:
                 g0b_content = texto.strip()
                 logger.info("v7.7.1 T7: G0.B generada por LLM (%d chars).", len(g0b_content))
             else:
-                logger.warning("v7.7.1 T7: LLM no generó G0.B — no se escribe el archivo.")
-                return {"success": False, "error": "LLM no generó G0.B", "archivo": "03_objetivo_proyecto.md"}
+                logger.warning(
+                    "v7.7.1 T7: LLM no generó G0.B — usando fallback determinista (bloque_01 RESUMEN)."
+                )
+                _llm_failed = True
         except Exception as e:
-            logger.warning("v7.7.1 T7: cascada falló para G0.B: %s", e)
-            return {"success": False, "error": f"cascada falló: {e}", "archivo": "03_objetivo_proyecto.md"}
+            logger.warning("v7.7.1 T7: cascada falló para G0.B: %s — fallback determinista.", e)
+            _llm_failed = True
+
+        # v7.8 Task 6d: fallback determinista cuando el LLM no está disponible
+        # (sandbox sin JWT/proxy). Usa el RESUMEN del bloque_01 (el contexto
+        # más reciente del proyecto) como norte del proyecto. NO es un
+        # placeholder — es contenido real del workspace.
+        if _llm_failed or len(g0b_content) < 200:
+            try:
+                _bloque_01_path = ws / "bloque_01.md"
+                if _bloque_01_path.exists():
+                    _b1_content = _bloque_01_path.read_text(encoding="utf-8", errors="ignore")
+                    if _b1_content.startswith("RESUMEN:"):
+                        _parts = _b1_content.split("\n\n---\n\n", 1)
+                        _resumen_raw = _parts[0]
+                        _resumen_text = (
+                            _resumen_raw[len("RESUMEN:"):].strip()
+                            if _resumen_raw.startswith("RESUMEN:")
+                            else _resumen_raw.strip()
+                        )
+                        if _resumen_text:
+                            g0b_content = (
+                                "**Norte del proyecto (síntesis del contexto más reciente):**\n\n"
+                                + _resumen_text
+                            )
+                            logger.info(
+                                "v7.8 Task 6d: G0.B generada por fallback determinista "
+                                "(bloque_01 RESUMEN, %d chars).",
+                                len(g0b_content),
+                            )
+            except Exception as _e_fb:
+                logger.warning(
+                    "v7.8 Task 6d: fallback determinista falló: %s", _e_fb,
+                )
 
         # 4. Validar que G0.B tenga contenido real.
         if len(g0b_content) < 200:

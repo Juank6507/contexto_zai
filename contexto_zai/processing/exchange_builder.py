@@ -544,6 +544,12 @@ def build_from_workspace(workspace_dir: Path | str) -> list[Exchange]:
     )
     # Patrón para timestamps ISO.
     ts_pattern = _re.compile(r"(\d{4}-\d{2}-\d{2}[\s T]\d{2}:\d{2})")
+    # v7.8 Task 6b: patrón para extraer el tema real del header del bloque.
+    # Formato: ``**Temas en este archivo:** N (tema1, tema2, ...)``
+    temas_pattern = _re.compile(
+        r"\*\*Temas en este archivo:\*\*\s*\d+\s*\(([^)]+)\)",
+        _re.IGNORECASE,
+    )
 
     for bloque_path in sorted(ws.glob("bloque_*.md")):
         try:
@@ -554,6 +560,18 @@ def build_from_workspace(workspace_dir: Path | str) -> list[Exchange]:
         if content.startswith("RESUMEN:"):
             parts = content.split("\n\n---\n\n", 1)
             content = parts[1] if len(parts) > 1 else content
+
+        # v7.8 Task 6b: extraer el tema real del header del bloque.
+        # Antes, todos los exchanges reconstruidos quedaban con topic="general"
+        # (default de Exchange). Ahora se les asigna el primer tema listado en
+        # ``**Temas en este archivo:**``. Si no hay header, queda "general".
+        bloque_tema = "general"
+        temas_match = temas_pattern.search(content)
+        if temas_match:
+            temas_str = temas_match.group(1)
+            temas_lista = [t.strip() for t in temas_str.split(",") if t.strip()]
+            if temas_lista:
+                bloque_tema = temas_lista[0]
 
         # Dividir por intercambios.
         # Buscar todos los "## Exchange N -- [timestamp]".
@@ -618,6 +636,7 @@ def build_from_workspace(workspace_dir: Path | str) -> list[Exchange]:
                 agent_msgs=agent_msgs,
                 start_timestamp=ts,
                 end_timestamp=ts + 0.1,
+                topic=bloque_tema,  # v7.8 Task 6b: tema real del header
             ))
 
     logger.info("v7.0 F5 (D1): %d intercambio(s) reconstruido(s) desde %s", len(exchanges), ws)

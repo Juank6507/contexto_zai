@@ -69,7 +69,7 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.7"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "7.8"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
@@ -126,7 +126,17 @@ $SentenciasPrueba = @(
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '/elegir-opcion-contexto' in src; print('OK C-20 check 3 (factor 6)')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_d7.py').read_text(encoding='utf-8'); assert '_ciclo_w3' not in src; assert 'generar_informe_incompletitud' in src; print('OK C-11 + C-12')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert '03_objetivo_proyecto.md' in src; print('OK C-14')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_VigilanteWorkspace' in src or 'class VigilanteWorkspace' in src; print('OK C-16')`""
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_VigilanteWorkspace' in src or 'class VigilanteWorkspace' in src; print('OK C-16')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'ThreadingHTTPServer' in src and 'HTTPServer' not in src.replace('ThreadingHTTPServer',''); print('OK v7.8 Task 1: ThreadingHTTPServer')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_state_lock' in src and 'threading.Lock' in src; print('OK v7.8 Task 1: state_lock')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline.py').read_text(encoding='utf-8'); assert 'workspace_exists_chat_id_differs' in src and 'Caso 4 detectado' in src; print('OK v7.8 Task 2: Caso 4 terminal')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline.py').read_text(encoding='utf-8'); assert '_enriquecer_bloques_post_run' not in src.replace('# result = CicloW3._enriquecer_bloques_post_run', '').replace('# v7.7 P3-2: P14 eliminado del pipeline — NO se llama.', ''); print('OK v7.8 Task 5: P14 eliminado')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('process/orchestrator.py').read_text(encoding='utf-8'); assert '_trigger_externo' in src and 'daemon_startup' in src; print('OK v7.8 Task 3: daemon_startup Caso 4')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_auditoria.py').read_text(encoding='utf-8'); assert '_skip_cobertura' in src; assert 'or _sha_previo_gate' not in src; print('OK v7.8 Task 4: cobertura_bloques gate')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'bloque_01.md' in src and 'SOLO el RESUMEN del bloque_01' in src; print('OK v7.8 Task 6a: G0.B solo bloque_01')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'Ver [03_objetivo_proyecto.md]' in src; print('OK v7.8 Task 6c: G0.A referencia a 03')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'fallback determinista' in src; print('OK v7.8 Task 6d: G0.B fallback')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert '## G0.A' in src and '## G0.B' in src and '## G1' in src and '## G0.C' in src; print('OK v7.8 Task 6e: validadores corregidos')`""
 )
 $TestsE2E = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",

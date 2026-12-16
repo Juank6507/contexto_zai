@@ -2115,17 +2115,25 @@ class _CriticoEndpoint:
     VALIDADORES = {
         "estado": {
             "min_len": 5000,
-            "secciones": ["## G0.A", "## G0.B", "## G0.C"],
+            # v7.8 Task 6: 00_estado_actual.md tiene G0.A, G0.B y G1 (NO G0.C —
+            # esa sección vive en 03_objetivo_proyecto.md). El validador v7.7.1
+            # pedía "## G0.C" y siempre rechazaba (3 intentos fallidos).
+            "secciones": ["## G0.A", "## G0.B", "## G1"],
             "prohibidos": ["__", "TODO", "TBD", "PENDIENTE", "N/A"],
         },
         "indice": {
             "min_len": 5000,
-            "secciones": ["## Índice", "## Indice", "bloque_"],
+            # v7.8: el índice real usa "# Índice" o "## Índice" como título
+            # principal. Aceptar también "bloque_" como evidencia de contenido.
+            "secciones": ["Índice", "Indice", "bloque_"],
             "prohibidos": ["__", "TODO", "TBD"],
         },
         "decisiones": {
             "min_len": 5000,
-            "secciones": ["## Decisión", "## Decision", "Decisión", "Decision"],
+            # v7.8: el archivo de decisiones usa "## Decisión" o "## Decision"
+            # como header. El check de "Decisión"/"Decision" como substring
+            # ya está cubierto por los headers. Eliminar duplicación.
+            "secciones": ["Decisión", "Decision"],
             "prohibidos": ["__", "TODO", "TBD"],
         },
         "objetivo": {

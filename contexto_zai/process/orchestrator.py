@@ -248,17 +248,50 @@ class Orchestrator:
             sha_actual = getattr(meta, "source_sha256_actual", "") or ""
             _misma_fuente = bool(sha_previo and sha_actual and sha_previo == sha_actual)
 
-            if _misma_fuente:
+            # v7.8 Task 3: daemon_startup SIEMPRE va a Caso 4 cuando el
+            # workspace existe — el daemon se lanza standalone y el
+            # Director debe decidir cómo continuar (opción 1/2/3/4).
+            _trigger_externo = (
+                trigger.value == "explicito" and reason == "daemon_startup"
+            )
+            # v7.8 Task 6d: opcion_elegida_N (Director eligió opción tras
+            # Caso 4) sin JWT — modo "files-only": el workspace ya tiene
+            # los bloques, sólo hay que regenerar 00/01/02/03. No se llama
+            # al ciclo (Recovery/Incremental) que requiere extraer del chat.
+            _daemon_files_only = (
+                trigger.value == "explicito"
+                and str(reason).startswith("opcion_elegida_")
+                and not self._jwt
+            )
+
+            if _misma_fuente and not _trigger_externo and not _daemon_files_only:
                 # Caso 2/3: misma fuente → IncrementalCycle
                 logger.info(
                     "Caso 2/3 (mismo chat %s): IncrementalCycle",
                     chat_id_real[:12],
                 )
                 result = self._ejecutar_incremental()
+            elif _daemon_files_only:
+                # v7.8 Task 6d: modo "files-only" — workspace ya tiene los
+                # bloques (source_sha256 coincide). El pipeline salta el
+                # ciclo y va directo al Paso 4 (regenerar 00/01/02/03).
+                logger.info(
+                    "v7.8 Task 6d: opcion_elegida (%s) sin JWT — modo files-only "
+                    "(no se invoca el ciclo; el pipeline regenera archivos).",
+                    reason,
+                )
+                result = OrchestratorResult(
+                    success=True,
+                    cycle_used="files_only",
+                    exchanges_processed=0,
+                    files_generated=0,
+                    error="",
+                    reason="daemon_files_only",
+                )
             else:
-                # Caso 4: otro chat distinto → v7.2 F7 (item 2): NO
-                # ejecutar RecoveryCycle directo. Devolver opciones al
-                # Director para que decida:
+                # Caso 4: otro chat distinto, fuente externa, o daemon_startup
+                # → v7.2 F7 (item 2): NO ejecutar RecoveryCycle directo.
+                # Devolver opciones al Director para que decida:
                 #   1. Sobrescribir (recovery con force_rebuild=true).
                 #   2. Actualizar desde la misma fuente (incremental).
                 #   3. Ampliar desde otra fuente (ampliar_contexto).
@@ -268,11 +301,16 @@ class Orchestrator:
                 # != chat_id_metadata`` y el workspace existe,
                 # ``Orchestrator.activate()`` devuelve opciones, no decide
                 # automáticamente.
+                _motivo_caso4 = (
+                    "daemon_startup (v7.8 Task 3) — invocación externa"
+                    if _trigger_externo
+                    else "otro chat (metadata=%r, actual=%r)" % (
+                        (chat_id_metadata or "")[:12], (chat_id_real or "")[:12],
+                    )
+                )
                 logger.info(
-                    "Caso 4 (otro chat: metadata=%s, actual=%s): "
-                    "v7.2 F7 — devolviendo 4 opciones al Director.",
-                    (chat_id_metadata or "")[:12],
-                    (chat_id_real or "")[:12],
+                    "Caso 4 (%s): v7.2 F7 — devolviendo 4 opciones al Director.",
+                    _motivo_caso4,
                 )
                 return OrchestratorResult(
                     success=False,

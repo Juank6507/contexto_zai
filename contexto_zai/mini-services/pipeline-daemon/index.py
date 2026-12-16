@@ -34,7 +34,7 @@ import signal
 import sys
 import threading
 import time
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Optional
 
@@ -94,8 +94,13 @@ class PipelineDaemonServer:
     def __init__(self, port: int = PORT, workspace_dir: Path | str = WORKSPACE_DIR) -> None:
         self._port = port
         self._workspace_dir = Path(workspace_dir)
-        self._server: Optional[HTTPServer] = None
+        self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
+        # v7.8 Task 1: lock para acceso thread-safe a archivos compartidos
+        # (_daemon_status.json, _pending_tasks.json). ThreadingHTTPServer ya
+        # atiende cada request en su propio thread — el lock evita writes
+        # concurrentes que corrompan el JSON.
+        self._state_lock = threading.Lock()
         log.debug("PipelineDaemonServer inicializado: port=%d workspace=%s", port, self._workspace_dir)
 
     @property
@@ -259,7 +264,10 @@ class PipelineDaemonServer:
                 # http.server loguea a stderr por defecto; lo redirigimos a nuestro logger.
                 log.info("%s - %s", self.address_string(), format % args)
 
-        self._server = HTTPServer(("0.0.0.0", self._port), Handler)
+        # v7.8 Task 1: ThreadingHTTPServer para servir requests en paralelo
+        # (anteriormente HTTPServer bloqueante — el /health colgaba cuando el
+        # pipeline principal estaba corriendo en el mismo proceso).
+        self._server = ThreadingHTTPServer(("0.0.0.0", self._port), Handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         log.info("PipelineDaemonServer escuchando en puerto %d (workspace=%s)", self._port, self._workspace_dir)
@@ -566,6 +574,23 @@ class PipelineDaemonServer:
         reason = body.get("reason", f"opcion_elegida_{opcion}")
         chat_label = body.get("chat_label", "")
 
+        # v7.8 Task 6d: si no viene chat_id en el body, leerlo del
+        # ``_metadata.json`` del workspace. El Director puede elegir una
+        # opción sin reenviar el chat_id — el daemon ya lo conoce.
+        if not chat_id:
+            try:
+                _ws_meta = Path(body.get("workspace_dir", "") or str(WORKSPACE_DIR))
+                _meta_file = _ws_meta / "_metadata.json"
+                if _meta_file.exists():
+                    _meta_body = json.loads(_meta_file.read_text(encoding="utf-8"))
+                    chat_id = _meta_body.get("chat_id", "") or ""
+                    log.info(
+                        "v7.8 Task 6d: chat_id leído de _metadata.json: %s",
+                        chat_id[:12] if chat_id else "(vacío)",
+                    )
+            except Exception as _e_meta:
+                log.warning("v7.8 Task 6d: leer chat_id de metadata falló: %s", _e_meta)
+
         try:
             from contexto_zai.pipeline import run, ampliar_contexto
 
@@ -584,8 +609,9 @@ class PipelineDaemonServer:
 
             if opcion == 2:
                 # Actualizar desde la misma fuente (incremental).
-                if not chat_id:
-                    return {"error": "opción 2 requiere chat_id"}
+                # v7.8 Task 6d: chat_id se lee del metadata si no viene en body.
+                # Sin JWT, el orchestrator entra en modo "files-only" (salta el
+                # ciclo, va directo a regenerar 00/01/02/03).
                 result = run(chat_id=chat_id, jwt=jwt, reason=reason, chat_label=chat_label)
                 return {
                     "opcion_elegida": 2,
@@ -835,7 +861,7 @@ class PipelineDaemonServer:
             return {"error": f"_processed_blocks.json corrupto: {e}", "exists": True}
 
 
-def _persistir_opciones_caso4(opciones, workspace_dir) -> None:
+def _persistir_opciones_caso4(opciones, workspace_dir, lock: Optional[threading.Lock] = None) -> None:
     """v7.5.2 F4 (D1/C-20): persiste las opciones del Caso 4 en ``_daemon_status.json``.
 
     Cuando ``Orchestrator.activate()`` devuelve ``reason="workspace_exists_chat_id_differs"``
@@ -862,10 +888,19 @@ def _persistir_opciones_caso4(opciones, workspace_dir) -> None:
     }
     path = Path(workspace_dir) / "_daemon_status.json"
     try:
-        path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        # v7.8 Task 1: acquire lock (if provided) to serialize concurrent writes
+        # from the HTTP-serving threads and the main pipeline thread.
+        _cm = None
+        if lock is not None:
+            _cm = lock
+        else:
+            import contextlib as _ctxlib
+            _cm = _ctxlib.nullcontext()
+        with _cm:
+            path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
         log.info(
             "v7.5.2 F4 (D1): opciones del Caso 4 persistidas en %s (%d opciones, status=waiting_for_agent).",
             path, len(payload["opciones"]),
@@ -937,7 +972,7 @@ def main() -> int:
                 # opciones, persistirlas en _daemon_status.json.
                 _opciones = getattr(result, "opciones", None) or []
                 if _reason == "workspace_exists_chat_id_differs" and _opciones:
-                    _persistir_opciones_caso4(_opciones, WORKSPACE_DIR)
+                    _persistir_opciones_caso4(_opciones, WORKSPACE_DIR, lock=server._state_lock)
         except Exception as e:
             log.warning("v7.5 D6: pipeline startup falló (no bloqueante): %s", e)
 

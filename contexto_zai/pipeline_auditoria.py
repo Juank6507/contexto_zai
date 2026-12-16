@@ -669,7 +669,11 @@ class AuditorWorkspace:
         if not (ws / "03_objetivo_proyecto.md").exists():
             _emit_archivo_ausente("03_objetivo_proyecto.md", TIPO_ARCHIVO_RECUPERACION_03)
 
-        # v7.7 P1-1: gate por source_sha256 — si los hashes coinciden, skip cobertura
+        # v7.8 Task 4: gate por source_sha256 — si los hashes coinciden,
+        # skip cobertura. NO usar fallback `_sha_actual or _sha_previo` (bug
+        # v7.7.1 T4: si source_sha256_actual falta, _sha_actual_gate caía a
+        # sha_previo haciendo el gate trivialmente True). Ahora exigimos que
+        # AMBOS hashes estén presentes y sean iguales.
         _meta_c03_gate = {}
         try:
             import json as _jg
@@ -679,54 +683,62 @@ class AuditorWorkspace:
         except Exception:
             pass
         _sha_previo_gate = _meta_c03_gate.get("source_sha256", "") or ""
-        _sha_actual_gate = _meta_c03_gate.get("source_sha256_actual", "") or _sha_previo_gate
-        _skip_cobertura = (_sha_previo_gate and _sha_actual_gate and _sha_previo_gate == _sha_actual_gate)
+        _sha_actual_gate = _meta_c03_gate.get("source_sha256_actual", "") or ""
+        _skip_cobertura = bool(
+            _sha_previo_gate and _sha_actual_gate and _sha_previo_gate == _sha_actual_gate
+        )
+        if _skip_cobertura:
+            logger.info(
+                "v7.8 Task 4: misma fuente (source_sha256 == source_sha256_actual) — "
+                "cobertura_bloques NO se evalúa."
+            )
 
         # v7.6 C-03: Cobertura vs fuente — comparar el primer exchange del
         # bloque_01 contra el último exchange de la fuente. Si la fuente
         # tiene intercambios más recientes, hay bloques nuevos que generar.
-        bloque_01_path = ws / "bloque_01.md"
-        if bloque_01_path.exists():
-            try:
-                import json as _json_c03
-                meta_path = ws / "_metadata.json"
-                if meta_path.exists():
-                    meta_c03 = _json_c03.loads(meta_path.read_text(encoding="utf-8"))
-                    ultimo_ts_fuente = meta_c03.get("ultimo_timestamp", 0) or 0
-                    # Leer el bloque_01 y extraer el primer timestamp
-                    contenido_b01 = bloque_01_path.read_text(encoding="utf-8", errors="ignore")
-                    # Buscar el primer timestamp en el bloque (formato: timestamp=NNN o [YYYY-MM-DD HH:MM])
-                    import re as _re_c03
-                    ts_match = _re_c03.search(r'timestamp[=:]\s*(\d{10})', contenido_b01)
-                    if ts_match:
-                        primer_ts_bloque = int(ts_match.group(1))
-                    else:
-                        # Fallback: buscar fecha en formato ISO
-                        fecha_match = _re_c03.search(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})', contenido_b01)
-                        if fecha_match:
-                            from datetime import datetime as _dt_c03
-                            try:
-                                primer_ts_bloque = int(_dt_c03.strptime(fecha_match.group(1)[:16], "%Y-%m-%d %H:%M").timestamp())
-                            except Exception:
-                                primer_ts_bloque = 0
+        if not _skip_cobertura:
+            bloque_01_path = ws / "bloque_01.md"
+            if bloque_01_path.exists():
+                try:
+                    import json as _json_c03
+                    meta_path = ws / "_metadata.json"
+                    if meta_path.exists():
+                        meta_c03 = _json_c03.loads(meta_path.read_text(encoding="utf-8"))
+                        ultimo_ts_fuente = meta_c03.get("ultimo_timestamp", 0) or 0
+                        # Leer el bloque_01 y extraer el primer timestamp
+                        contenido_b01 = bloque_01_path.read_text(encoding="utf-8", errors="ignore")
+                        # Buscar el primer timestamp en el bloque (formato: timestamp=NNN o [YYYY-MM-DD HH:MM])
+                        import re as _re_c03
+                        ts_match = _re_c03.search(r'timestamp[=:]\s*(\d{10})', contenido_b01)
+                        if ts_match:
+                            primer_ts_bloque = int(ts_match.group(1))
                         else:
-                            primer_ts_bloque = 0
-                    # Comparar: si ultimo_ts_fuente > primer_ts_bloque, hay intercambios nuevos
-                    if not _skip_cobertura and ultimo_ts_fuente > primer_ts_bloque:
-                        deficiencias.append(
-                            f"cobertura_bloques: fuente tiene intercambios más recientes "
-                            f"(ultimo_ts_fuente={ultimo_ts_fuente} > primer_ts_bloque_01={primer_ts_bloque})"
-                        )
-                        _emit("cobertura_bloques", "",
-                              purpose="auditar.cobertura_bloques",
-                              prompt=f"La fuente tiene intercambios más recientes que el bloque_01. Generar bloques nuevos.",
-                              extra_ctx={"ultimo_ts_fuente": ultimo_ts_fuente, "primer_ts_bloque_01": primer_ts_bloque})
-                        logger.info(
-                            "v7.6 C-03: cobertura_bloques detectada — fuente=%s > bloque_01=%s",
-                            ultimo_ts_fuente, primer_ts_bloque,
-                        )
-            except Exception as _e_c03:
-                logger.warning("v7.6 C-03: comparación cobertura falló: %s", _e_c03)
+                            # Fallback: buscar fecha en formato ISO
+                            fecha_match = _re_c03.search(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})', contenido_b01)
+                            if fecha_match:
+                                from datetime import datetime as _dt_c03
+                                try:
+                                    primer_ts_bloque = int(_dt_c03.strptime(fecha_match.group(1)[:16], "%Y-%m-%d %H:%M").timestamp())
+                                except Exception:
+                                    primer_ts_bloque = 0
+                            else:
+                                primer_ts_bloque = 0
+                        # Comparar: si ultimo_ts_fuente > primer_ts_bloque, hay intercambios nuevos
+                        if ultimo_ts_fuente > primer_ts_bloque:
+                            deficiencias.append(
+                                f"cobertura_bloques: fuente tiene intercambios más recientes "
+                                f"(ultimo_ts_fuente={ultimo_ts_fuente} > primer_ts_bloque_01={primer_ts_bloque})"
+                            )
+                            _emit("cobertura_bloques", "",
+                                  purpose="auditar.cobertura_bloques",
+                                  prompt=f"La fuente tiene intercambios más recientes que el bloque_01. Generar bloques nuevos.",
+                                  extra_ctx={"ultimo_ts_fuente": ultimo_ts_fuente, "primer_ts_bloque_01": primer_ts_bloque})
+                            logger.info(
+                                "v7.6 C-03: cobertura_bloques detectada — fuente=%s > bloque_01=%s",
+                                ultimo_ts_fuente, primer_ts_bloque,
+                            )
+                except Exception as _e_c03:
+                    logger.warning("v7.6 C-03: comparación cobertura falló: %s", _e_c03)
 
         # 5. Los 4 archivos de recuperación: v7.5 F5 (D5) — auditar_calidad
         # es ahora un stub que devuelve ``{"deficiencias": [], "ok": True}``.
@@ -772,17 +784,19 @@ class AuditorWorkspace:
         # fuente real, ej. chat 1587a945-1eb0-405a-ad0f-d9a00fa9ae6c) y el
         # primer timestamp del bloque_01.md (formato ``**Período:** ...``).
         # NO se hardcodea el chat_id — se lee del metadata (NH21).
-        try:
-            cobertura_tasks = AuditorWorkspace._comparar_bloque_01_con_fuente(ws)
-            if cobertura_tasks:
-                pending_tasks.extend(cobertura_tasks)
-                logger.info(
-                    "v7.6 F3 (C-03): %d pending_task(s) de cobertura_bloques "
-                    "(fuente más reciente que bloque_01).",
-                    len(cobertura_tasks),
-                )
-        except Exception as e:
-            logger.warning("v7.6 F3 (C-03): _comparar_bloque_01_con_fuente falló: %s", e)
+        # v7.8 Task 4: skip cuando source_sha256 == source_sha256_actual.
+        if not _skip_cobertura:
+            try:
+                cobertura_tasks = AuditorWorkspace._comparar_bloque_01_con_fuente(ws)
+                if cobertura_tasks:
+                    pending_tasks.extend(cobertura_tasks)
+                    logger.info(
+                        "v7.6 F3 (C-03): %d pending_task(s) de cobertura_bloques "
+                        "(fuente más reciente que bloque_01).",
+                        len(cobertura_tasks),
+                    )
+            except Exception as e:
+                logger.warning("v7.6 F3 (C-03): _comparar_bloque_01_con_fuente falló: %s", e)
 
         logger.info(
             "v7.1 F6/AUD.1 auditar_workspace_completo: %d carencia(s) detectada(s), "
