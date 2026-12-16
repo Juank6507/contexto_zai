@@ -435,16 +435,62 @@ function Remove-RepoLocal ($RepoLocal) {
 }
 
 function Expand-Zip ($ZipPath, $RepoLocal) {
-    # Pasos 7 y 10: descomprime todo el .zip en el repo local (se espera raiz plana)
-    # v7.1.2 fix: limpiar read-only de .git conservado antes de descomprimir, por si
-    # el zip trae archivos que colisionan con .git existente (defensivo).
+    # Pasos 7 y 10: descomprime todo el .zip en el repo local.
+    # v7.8 fix (AP20): detecta si el zip trae una subcarpeta contenedora
+    # (ej. contexto_zai/) y la aplana automaticamente, moviendo los contenidos
+    # a la raiz del repo. Esto resuelve el problema recurrente de doble anidacion
+    # que causo rechazos en v7.1, v7.1.1 y v7.8.
+    # v7.1.2 fix: limpiar read-only de .git conservado antes de descomprimir.
     if (Test-Path (Join-Path $RepoLocal ".git")) {
         Get-ChildItem -Path (Join-Path $RepoLocal ".git") -Force -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
             try { $_.Attributes = 'Normal' } catch {}
         }
     }
     Expand-Archive -Path $ZipPath -DestinationPath $RepoLocal -Force
-    Write-Check "P7" ".zip descomprimido integro en el repo local" $true
+
+    # v7.8: verificar si los archivos quedaron en una subcarpeta contenedora.
+    # Marcador: un archivo que DEBE estar en la raiz del repo (pipeline.py para CZAI).
+    $marker = "pipeline.py"
+    $markerPath = Join-Path $RepoLocal $marker
+    if (-not (Test-Path $markerPath)) {
+        # Buscar el marcador en subcarpetas (profundidad 1)
+        $found = Get-ChildItem -Path $RepoLocal -Filter $marker -Recurse -Depth 1 -File -ErrorAction SilentlyContinue
+        if ($found) {
+            $subDir = $found[0].DirectoryName
+            Write-Host "  Detectada subcarpeta contenedora: $subDir" -ForegroundColor Yellow
+            Write-Host "  Aplanando estructura (moviendo contenidos a la raiz)..." -ForegroundColor Yellow
+            # Mover todos los contenidos de la subcarpeta a la raiz del repo
+            Get-ChildItem -Path $subDir -Force | ForEach-Object {
+                $dest = Join-Path $RepoLocal $_.Name
+                if (Test-Path $dest) {
+                    # Si ya existe (ej. .git), combinar
+                    if ($_.PSIsContainer) {
+                        Copy-Item -Path $_.FullName -Destination $RepoLocal -Force -Recurse
+                        Remove-Item -Path $_.FullName -Force -Recurse
+                    } else {
+                        Copy-Item -Path $_.FullName -Destination $dest -Force
+                        Remove-Item -Path $_.FullName -Force
+                    }
+                } else {
+                    Move-Item -Path $_.FullName -Destination $RepoLocal -Force
+                }
+            }
+            # Eliminar la subcarpeta contenedora vacia
+            if (Test-Path $subDir) {
+                Remove-Item -Path $subDir -Force -Recurse -ErrorAction SilentlyContinue
+            }
+            # Verificar que el marcador ahora esta en la raiz
+            if (Test-Path $markerPath) {
+                Write-Check "P7" ".zip descomprimido y aplanado (subcarpeta contenedora detectada y corregida)" $true
+            } else {
+                Write-Check "P7" ".zip descomprimido pero el aplanamiento fallo: $marker no aparece en raiz" $false
+            }
+        } else {
+            Write-Check "P7" ".zip descomprimido pero NO se encontro $marker en raiz ni subcarpeta" $false
+        }
+    } else {
+        Write-Check "P7" ".zip descomprimido integro en el repo local (raiz plana)" $true
+    }
 }
 
 function Re-CleanAndExpand ($ZipPath, $RepoLocal) {
