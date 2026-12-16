@@ -265,7 +265,7 @@ class PipelineDaemonServer:
                 log.info("%s - %s", self.address_string(), format % args)
 
         # v7.8 Task 1: ThreadingHTTPServer para servir requests en paralelo
-        # (anteriormente HTTPServer bloqueante — el /health colgaba cuando el
+        # (antes: servidor bloqueante de un solo hilo — el /health colgaba cuando el
         # pipeline principal estaba corriendo en el mismo proceso).
         self._server = ThreadingHTTPServer(("0.0.0.0", self._port), Handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)

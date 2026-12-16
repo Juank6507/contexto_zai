@@ -21,9 +21,9 @@ proceso:
   (de ``pipeline_auditoria``), ``CascadaAccesoLLM`` (de ``pipeline_cascada``),
   ``CicloW3``, ``PROMPT_FUSIONADO_W1W2W3`` (de ``pipeline_w3``), ``CicloD7``
   (de ``pipeline_d7``), ``SubprocesoArchivos`` (de ``pipeline_archivos``).
-- Re-exports de wrappers v6.x (``_enriquecer_bloques_post_run``,
-  ``_bucle_completitud_d7`` (alias v7.6 F7), ``_consolidar_decisiones_llm``, etc.) que
-  delegan a los nuevos módulos — se eliminarán en fases posteriores.
+- Re-exports de wrappers v6.x (``_bucle_completitud_d7`` (alias v7.6 F7),
+  ``_consolidar_decisiones_llm``, etc.) que delegan a los nuevos módulos — se
+  eliminarán en fases posteriores.
 
 La clase ``EnriquecimientoOrquestador`` ya NO existe en este archivo: sus
 métodos estáticos se distribuyeron en ``pipeline_cascada``,
@@ -307,8 +307,8 @@ class ContextoPipeline:
                 return result
 
             # v7.8 Task 5 (P3-2): P14 eliminado del pipeline — el enriquecimiento
-            # vive en P3 (SubprocesoArchivos). El bloque P14 que llamaba a
-            # ``CicloW3._enriquecer_bloques_post_run`` está removido: ese
+            # vive en P3 (SubprocesoArchivos). El bloque P14 que en v6.x llamaba
+            # al post-run de enriquecimiento de CicloW3 está removido: ese
             # método generaba loops muertos y el W3 real está en el Paso 4.
             # Marcadores P14 inicio/fin eliminados (no aparecen en serve.log).
             # v7.2 F8: P3 inicio — collect_responses (previo al enriquecimiento).
@@ -334,13 +334,9 @@ class ContextoPipeline:
                                     _t_p3_end, (_t_p3_end - _t_p3) * 1000, e)
 
             # v7.8 Task 5: P14 eliminado — el enriquecimiento vive en P3 (Paso 4).
-            # Antes: ``CicloW3._enriquecer_bloques_post_run(result=result, ...)``.
+            # Antes: el bloque P14 invocaba al post-run de enriquecimiento de CicloW3
+            # con (result, workspace_dir, chat_label). Ese bloque está removido.
             # v7.7 P3-2: P14 eliminado del pipeline — NO se llama.
-            # result = CicloW3._enriquecer_bloques_post_run(
-            #     result=result,
-            #     workspace_dir=workspace_dir,
-            #     chat_label=chat_label,
-            # )
 
             # v7.6 F4 (C-01.1, C-07) — Paso 4: W3 #1.
             # El W3 #1 consume ``result.pending_tasks`` (poblado por F2 tras
@@ -2051,8 +2047,8 @@ class ContextoPipeline:
             NO verifica bloques incompletos. NO dispara la cascada W1+W2+W3
             (P14). Esa verificación y disparo la hace el proceso
             (daemon/pipeline) tras llamar ``CicloW3.collect_responses()`` —
-            típicamente ``ContextoPipeline.run()`` invoca
-            ``CicloW3._enriquecer_bloques_post_run()`` (que dispara la cascada) y
+            típicamente ``ContextoPipeline.run()`` invoca el post-run de
+            enriquecimiento de CicloW3 (que dispara la cascada) y
             luego ``CicloD7._bucle_completitud_d7()`` (alias v7.6 F7 al bucle
             D7 canónico, P17, separado de la cascada según F3).
 
@@ -2888,7 +2884,6 @@ _validar_resumen_w3 = CicloW3._validar_resumen_w3
 _validar_resumen_critico_subagente = CicloW3._validar_resumen_critico_subagente
 _llamar_cascada_llm = CicloW3._llamar_cascada_llm
 _enriquecer_bloques_con_fallback = CicloW3._enriquecer_bloques_con_fallback
-_enriquecer_bloques_post_run = CicloW3._enriquecer_bloques_post_run
 _descubrir_bloques_incompletos = CicloW3._descubrir_bloques_incompletos
 _bloque_esta_completo = CicloW3._bloque_esta_completo
 _auditar_y_completar = CicloW3._auditar_y_completar

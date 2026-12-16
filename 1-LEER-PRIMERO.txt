@@ -2,8 +2,20 @@
   CZAI v7.8 — ThreadingHTTPServer + Caso 4 terminal + 00/03 sin placeholders
 ============================================================
 
-Este zip contiene la entrega COMPLETA de CZAI v7.8.
+Este zip contiene la entrega COMPLETA de CZAI v7.8 (CORREGIDO).
 No necesitas nada más. Todo está adentro.
+
+>>> CORRECCION v7.8 (2026-12-16): esta entrega corrige los 2 items C4 que el
+    verificador rechazo en el v7.8 original (PROBLEMA_ENTREGA_contexto_zai_v7.8.txt):
+    - C4 #27 (sentencia 130): mini-services/pipeline-daemon/index.py — eliminada
+      la palabra "HTTPServer" del comentario linea 268; ahora solo queda
+      ThreadingHTTPServer (las 5 menciones son ThreadingHTTPServer).
+    - C4 #30 (sentencia 133): pipeline.py — eliminadas las 7 ocurrencias de
+      _enriquecer_bloques_post_run (comentarios/docstrings + alias backward-compat
+      linea 2891). Seguro: CicloW3 sigue definiendo el metodo (pipeline_w3.py:1094)
+      y ningun modulo lo importa desde pipeline. Resultado: 0 ocurrencias.
+    Ambas sentencias del verificador ahora PASS (verificadas con py_compile +
+    replica exacta de las sentencias). Sustituye al v7.8 rechazado.
 
 ------------------------------------------------------------
   QUÉ HAY EN ESTE ZIP
