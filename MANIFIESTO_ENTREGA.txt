@@ -1,11 +1,16 @@
-# Manifiesto de entrega contexto_zai v7.9 (r4: verificacion sentencia a sentencia)
-# Generado: 2026-12-20T14:54:54.999251+00:00
+# Manifiesto de entrega contexto_zai v7.9 (r5: guardia ASCII + simulacion codepage)
+# Generado: 2026-12-20T19:54:31.928329+00:00
 # Baseline: v7.8 (reemplazo total) -> v7.9 (ciclo DCEPI: N0 MB + plugins + worker mecanico + W3 orquestador + pT v2.0 + H3 + enmienda R1)
 # Fix r2: BOM UTF-8 en .ps1 + MANIFIESTO incluido en el zip
 # Fix r3: backtick huerfano linea 148
 # Fix r4 (sesion 37): sentencia 12 reescrita al grafo v7.9 (store unico atomico); verify_v79.py f-string PEP 701 (Python<3.12) precomputado;
 #   captura stderr completa en los 3 bucles de validacion (2>&1 dentro de cmd); guarda de version Python>=3.9 en C3;
 #   herramientas de pre-vuelo incluidas: scripts/validate_entrega.py (E1-E10), scripts/ps_lexer_check.py, scripts/verify_sentencias.py
+# Fix r5 (sesion 38): codepage Windows -- verify_v79.py imprimia U+2286 en evidencia y el stdout redirigido por cmd.exe usa
+#   CP1252 -> UnicodeEncodeError (fallo C4 s45 en el Windows del Director, 2026-12-20 19:36). Guardia de salida ASCII
+#   (reconfigure backslashreplace) en verify_v79.py + 3 evidencias ASCII-ificadas (subconjunto-de, excepcion, lineas/solo);
+#   verify_sentencias.py v1.1: las 55 sentencias se ejecutan con stdout CP1252 estricto (dinamica PYTHONIOENCODING + wrapper
+#   runpy para las -I + capa estatica de literales print) -> 55/55 PASS CP1252; validate_entrega.py v1.2 (E10 con codepage).
 # Zip SHA256: ver download/contexto_zai_v7.9.zip.sha256 (lado) y reply del agente
 # Total archivos: 313
 
@@ -247,9 +252,9 @@ ffaf15602b7032269ce397445436aabc3b0681d26d97b6b714a122953e23854b  scripts/_golde
 6902100df211afb04a6e6255141679c514d989673ce2df4c2374c395af610f40  scripts/czai-installer.bat
 417c3aa93e3026b2ce5c3ffb3df68a2e498326e8709a1b28f1a263f3eab6f15f  scripts/czai-installer.ps1
 ea1ab3bef606224dc004b56eaaa15ce12194aeb05e39b0e4ac2e2c68794f2d55  scripts/ps_lexer_check.py
-621f3624e6537b3523eea617c273cf21a400549119e673ec34d79c9c29e4d1bb  scripts/validate_entrega.py
-53b474f92195042a704e4a317bad126fce325467ca1a691f92a850a35418fd5f  scripts/verify_sentencias.py
-b8bdd5a5d22437ce0139bbbea7d68111aa83318ca950763260420a1a82fd8cc0  scripts/verify_v79.py
+664d3ee881d6b364acba0b3eda03192369cc8c472cfd1dcb5945f766dfe94ed7  scripts/validate_entrega.py
+26fd58c925ec7a6a942b9295b03697f371dabd67523a0131115d70d9ae7e6d6c  scripts/verify_sentencias.py
+a17a97284492415e986e26af660b2f86ca253cd20458089c2bcfd53351f93ac2  scripts/verify_v79.py
 64f29caa8f541b493a1d902e7a06e1d2882ccba8e0d5254bc62eed82ac1cb643  setup-czai.sh
 20fbadb1dd7b71c02299b0011df12f4cf006045e3a2981dd7369605c47a66acd  subagents/__init__.py
 61a08142946a4e4e51741eebe72d8eb4ec9401d89a962fa756a1d0e85db6b91b  subagents/_task_bridge.py
@@ -325,4 +330,4 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_
 e56678a438d9734f01d11e49ef0b201c3f9b7dfe7e50620fe78271dce6aaa6f6  update_czai.ps1
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  verification/__init__.py
 491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38  verification/verifier.py
-9a99e7ed184fc5a9413b000e0911309763dec01e7a43ea25e8a05949d4c95086  worklog.md
+a47d3c066579b3b0c69b537da31be31f126be483e34281813747b457592b52df  worklog.md

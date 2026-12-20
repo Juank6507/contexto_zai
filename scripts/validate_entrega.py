@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# validate_entrega.py -- pre-vuelo de entrega (umbral cero) v1.0
+# validate_entrega.py -- pre-vuelo de entrega (umbral cero) v1.2
 # Origen: sesion 35 (leccion aprendida de la sesion 34). El gauntlet verify_v79.py
 # verifica el CODIGO del repo (55 criterios) pero no el ARTEFACTO de entrega.
 # Este validador cubre la capa que fallo en v7.9 (r1):
 #   - parse-bomb PS 5.1: .ps1 en UTF-8 sin BOM con no-ASCII (em-dash -> comilla
 #     tipografica U+201D bajo CP1252 -> delimitador de cadena -> cascada de errores).
 #   - MANIFIESTO_ENTREGA.txt ausente del zip (C1/C2 habrian rechazado la entrega).
+# v1.2 (sesion 38): E10 ahora ejecuta cada sentencia con stdout CP1252 estricto
+# (fallo r4-C4-s45: U+2286 en evidencia de verify_v79.py, invisible en Linux UTF-8).
 # Uso: python scripts/validate_entrega.py <ruta_zip> --version 7.9
 # Exit 0 = 100% OK; exit 1 = fallos (umbral cero: cualquier fallo bloquea entrega).
 # Portable (stdlib), corre en Linux (sandbox) ANTES de subir el zip a Download/.
@@ -184,7 +186,7 @@ def main():
             ok10 = r.returncode == 0
             cola = r.stdout.strip().splitlines()
             resumen = cola[-1] if cola else "(sin salida)"
-            print(f"E10 sentencias una a una (gate0 + ejecucion real, entorno equivalente): {'PASS' if ok10 else 'FAIL'} -- {resumen}")
+            print(f"E10 sentencias una a una (gate0 + ejecucion real + stdout CP1252 estricto): {'PASS' if ok10 else 'FAIL'} -- {resumen}")
             if not ok10:
                 for cl in cola:
                     if cl.strip().startswith("-") or cl.strip().startswith("["):

@@ -41,6 +41,18 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+# Guardia de salida Windows (r5, sesion 38): invocado desde cmd.exe/PowerShell 5.1
+# con salida redirigida, stdout usa la codepage ANSI (CP1252) y cualquier caracter
+# no-ASCII en la evidencia mata el gauntlet con UnicodeEncodeError (fallo r4-C4-s45:
+# U+2286 'subconjunto' en test_bc03_unica_puerta, invisible en Linux UTF-8).
+# Reconfiguramos a ASCII con escapes \uXXXX: la evidencia sobrevive a cualquier
+# codepage (CP1252/CP850/CP437) sin perder informacion.
+for _flujo in (sys.stdout, sys.stderr):
+    try:
+        _flujo.reconfigure(encoding="ascii", errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
+
 # ============================================================
 # Constantes de configuracion (NH21)
 # ============================================================
@@ -503,7 +515,7 @@ def test_bc03_unica_puerta() -> tuple:
     )
     ev = (
         f"requests.post={r1}, PlatformLLM(={r2}, daemon ZaiLLM/llm.call={r3}; "
-        f"funcs con LLM directo w3={sorted(actuales)} ⊆ golden={sorted(golden)} "
+        f"funcs con LLM directo w3={sorted(actuales)} subconjunto-de golden={sorted(golden)} "
         f"(nuevos={sorted(r4_nuevos) or 0}, total llm.call {r4_total}==golden "
         f"{w3g.count('llm.call(')}); _critico_central_llm via "
         f"procesar_tarea_generacion={r5}; permitido: _invoke_module_endpoint "
@@ -1104,7 +1116,7 @@ def bloque_b() -> None:
         except Exception as e:
             ok = False
             ev = (
-                f"excepción no esperada: {type(e).__name__}: {e} :: "
+                f"excepcion no esperada: {type(e).__name__}: {e} :: "
                 + " | ".join(traceback.format_exc(limit=4).splitlines()[-4:])
             )
         _reg(f"TEST-{fn.__name__}", ok, ev)
@@ -1180,7 +1192,7 @@ def bloque_c() -> None:
         "BLOQUE-C-factor6",
         ok_f6,
         f"pipeline_w3.py vs golden master: {'; '.join(evidencia)} "
-        f"(líneas actuales={len(cl)}, golden={len(gl)}; cambios sólo fuera de "
+        f"(lineas actuales={len(cl)}, golden={len(gl)}; cambios solo fuera de "
         f"zonas protegidas)",
     )
 

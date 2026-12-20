@@ -1383,3 +1383,102 @@ El otro agente CZAI diagnosticó que v7.5.2 detectaba carencias (Fix 2) pero no 
 **Pendiente:** Director valida en Windows (I.3.b) con la sentencia de lanzamiento del `1-LEER-PRIMERO.txt` (verifica contenido + ejecuta el verificador portable); si pasa → sentencia de actualización (I.3.c: commit+push GitHub) y re-clonado (I.3.e); decide sobre C1-b/C1-c/C1-d.
 
 <!-- sesión: 33 -->
+
+
+----
+
+## Sesión 34 — 2026-12-20 — CZAI — Hotfix entrega v7.9-r2 (parseo PS 5.1: BOM UTF-8 + MANIFIESTO ausente en el zip)
+
+**Tarea:** El Director ejecuta la entrega v7.9 en Windows (Expand-Archive + update_czai.ps1) y obtiene 3 errores de parseo de PowerShell (líneas 133, 604 y 680: token 'NO' inesperado, falta terminador de cadena, falta paréntesis de cierre). Orden: causa raíz, corrección, reempaquetado y re-entrega (umbral cero).
+
+**Causa raíz (diagnóstico byte-exacto):** `update_czai.ps1` viajaba en UTF-8 SIN BOM. PowerShell 5.1 lee los .ps1 sin BOM como ANSI (Windows-1252). El único carácter no-ASCII del fichero — EM DASH U+2014 en la línea 133 (comentario `# v7.7 P3-2: P14 eliminado del pipeline — NO se llama.` dentro del literal del test) — viaja como bytes E2 80 94; en CP1252 el byte 0x94 decodifica como comilla tipográfica derecha U+201D, que PowerShell 5.1 acepta como delimitador de cadena → rompe el literal en el carácter 288 → los 3 errores son cascada de UN único byte (los de las líneas 604/680 son consecuencias, no causas). Simulación byte-exacta del lector PS 5.1: lectura ANSI → 1 comilla fantasma en línea 133; lectura UTF-8 con BOM → 0 comillas fantasma.
+
+**Segundo defecto latente (hallado al reempaquetar):** `MANIFIESTO_ENTREGA.txt` NO viajaba dentro del zip (310 entradas sin manifiesto). El paso C1/C2 de Test-Contenido (`$EntregaDir = $repoLocal`, línea 645) exige el manifiesto dentro de la entrega extraída → tras superar el parseo, la validación habría rechazado la entrega con "C2: MANIFIESTO_ENTREGA.txt ausente en la entrega" (umbral cero). 
+
+**Qué se hizo:**
+- BOM UTF-8 (EF BB BF) añadido SIN tocar contenido a: `update_czai.ps1` (raíz), `scripts/_golden_master_v79/update_czai.ps1` (golden v7.8 congelado, misma bomba latente) y `mini-services/worker-cascade/setup.ps1` (271 chars no-ASCII: box-drawing U+2500 x245, em-dash, acentos → 248 comillas fantasma si se leyera como ANSI). `scripts/czai-installer.ps1` ya es ASCII puro (intacto, hash sin cambio).
+- El EM DASH de la línea 133 se CONSERVA: matchea byte a byte `pipeline.py:339`; sustituirlo por "--" habría roto la semántica del .replace del test.
+- `MANIFIESTO_ENTREGA.txt` regenerado desde los bytes FINALES del zip (310 entradas SHA256 verificadas byte a byte, VERSION: 7.9, cabecera anota el fix r2) e INCLUIDO en el zip (zip r2: 311 entradas).
+- `worklog.md` queda congelado en el zip tal como se empaquetó en sesión 33 (consistencia SHA256 umbral cero); este append de la sesión 34 viaja en la próxima entrega (v8.0).
+- Diff zip r2 vs original: 3 entradas modificadas (.ps1 con BOM) + 1 añadida (MANIFIESTO); resto byte-idéntico. Simulación C2: 310/310 hashes OK. Sidecars `.sha256` regenerados en `my-project/Download/` y `contexto_zai/download/`.
+
+**Evidencia:** zip re-entregado en `my-project/Download/contexto_zai_v7.9.zip` (1.657.817 bytes); SHA256: `f35cbc1dc8f28ff062fc24739f16408b81ae3cb69bf3c3755584efd38c946fc0`. Verificación en sandbox: simulación de lectura PS 5.1 (1→0 comillas fantasma en ambos scripts), umbral cero 310/310. Nota: el parseo real de PowerShell solo es ejecutable en el Windows del Director (pwsh ausente en sandbox); la corrección queda probada por simulación byte-exacta + análisis de delimitadores de literal.
+
+**Pendiente:** Director re-ejecuta con el zip v7.9-r2 (misma sentencia de lanzamiento; descartar el zip anterior verificando que el SHA256 de su copia empiece por `f35cbc1d`). Si I.3.b pasa → sentencia de actualización GitHub (I.3.c) y re-clonado (I.3.e); decisión sobre hallazgos C1-b/C1-c/C1-d de la sesión 33 sigue abierta.
+
+<!-- sesión: 34 -->
+
+
+----
+
+## Sesion 36 — 2026-12-20 — CZAI — Hotfix v7.9-r3 (backtick huerfano linea 148; lexer PS real; pre-vuelo E8/E9; orden del Director: fase P)
+
+**Tarea:** El Director re-ejecuta la r2 y obtiene nuevos errores de parseo (lineas 151-153: 'cd' inesperado, '&&' separador invalido, 'Falta un argumento en la lista de parametros' en role=MessageRole..., 'No se notificaron todos los errores'). Reprocha superficialidad (3 prompts consumidos) y ordena: informe al agente EP para implemente paso 4 (interpretado: fase P del ciclo DCEPI, D=1 C=2 E=3 P=4 I=5 — implementacion). 
+
+**Causa raiz r3 (probada con lexer, no hipotesis):** linea 148 de update_czai.ps1 — sentencia `"cd /d $RutaLocalProyecto && python -I scripts/verify_v79.py`"` (anadida en sesion 33) termina en backtick+comilla: el backtick ESCAPA la comilla (queda dentro de la cadena) → la cadena nunca cierra en 148 → engulle el ')' del array (149), el '$TestsE2E = @(' (150) y cierra en el '"' de la 151 → el resto se parsea en modo expresion → TODOS los errores 151-153 son cascada de ese UNICO backtick. Evidencia cruzada: los errores r2 empiezan en 151 (no en 133) — prueba de que el fix BOM de la r2 FUNCIONO (el parser supero la linea 133 del em-dash y avanzo hasta la siguiente capa). El patron `...)\`"",` de las sentencias python -c se copio a una sentencia sin -c.
+
+**Discriminación empirica (3 cand. estudiados):** (a) golden master v7.8 'error en 232' = FALSO POSITIVO del lexer v1.0 (frames de subexpresion $( ) nunca cerraban a profundidad 0 → DQ fantasma tras $($Matches[1].Trim())); el script v7.8 es sintacticamente CORRECTO (corrio en la maquina del Director). (b) czai-installer 'here-string 108 sin cerrar' = FALSO POSITIVO (terminador '@ existe en linea 140; constante del lexer invertida '@' vs '@). (c) update_czai.ps1 148 = UNICO BUG REAL. Lexer corregido a v1.1 (fix subexpresion-pop + fix terminador hsq): los 4 .ps1 de la entrega → BALANCE OK.
+
+**Que se hizo:**
+- `scripts/ps_lexer_check.py` v1.1: lexer PS 5.1 real (comillas simples/dobles, escapes `x, here-strings con terminadores '@/"@, subexpresiones $(...) anidadas, comentarios # y <# #>, smart-quotes U+2018/2019/201C/201D como delimitadores). Diagnostico por eventos con lineas exactas.
+- Fix de la linea 148: `...verify_v79.py`"` → `...verify_v79.py"` (1 byte menos; sin cambio de semantica de la sentencia).
+- `scripts/validate_entrega.py` v1.1: + E8 (balance sintactico PS de cada .ps1 del zip via lexer) + E9 (ast.parse de las 48 sentencias python -c + scripts/verify_v79.py presente).
+- Reempaquetado r3 (procedimiento r2): MANIFIESTO regenerado desde bytes finales (310/310), zip 311 entradas, sidecars .sha256 en ambas ubicaciones, worklog congelado en zip (este append viaja en v8.0).
+- Matriz: r3 real E1-E9 = 9/9 PASS exit 0; test negativo con backtick restaurado (manifest coherente) = RECHAZO con la ola E8 148→677 IDENTICA a la observada por el Director (la consola solo mostro el subconjunto hasta 153: 'No se notificaron todos los errores').
+
+**Evidencia:** `my-project/Download/contexto_zai_v7.9.zip` (1.657.797 bytes); SHA256 `80efd9bdaf203fca55fe577a4500d6a350e258f3fb08a327348043636e14fc39`; MD5 `62a2d030d8e9195882d3dd795a92d43e`. Herramientas: `scripts/ps_lexer_check.py` v1.1, `scripts/validate_entrega.py` v1.1 (E1-E9).
+
+**Leccion asentada (capa exacta del fallo):** la sesion 35 verifico encoding (E5) pero NO sintaxis — la clase de defecto 'cadena sin cerrar por backtick huerfano' requeria un lexer; ahora es E8, obligatorio y umbral cero. El pre-vuelo completo vigente: E1 manifiesto en zip, E2 hashes 310/310, E3/E4 VERSION/Total, E5 encoding .ps1, E6 criticos, E7 VersionEntrega, E8 balance PS, E9 ast Python de sentencias -c.
+
+**Pendiente:** Director re-ejecuta I.3.b con el zip r3 (descartar copia anterior: verificar SHA256 empieza por 80efd9bd). Si pasa → I.3.c sentencia GitHub + I.3.e re-clonado. C1-b/C1-c/C1-d de la sesion 33 siguen abiertos. Plantilla R5 (regla encoding + E8 en estandar del meta-proyecto) pendiente de decision.
+
+<!-- sesión: 36 -->
+
+
+----
+
+## Sesión 35 — 2026-12-20 — CZAI — Rendición de cuentas al Director + pre-vuelo de entrega institucionalizado (validate_entrega.py v1.0) [asentada fuera de orden]
+
+**Tarea:** El Director pregunta: ¿qué debió hacerse en la I anterior que no se hizo (pérdida de tokens)? ¿Se verificó el empaquetado 100% en Linux y Windows?
+
+**Respuesta asentada (honesta):** No. La I de la sesión 33 verificó el CONTENIDO 100% en Linux (py_compile, gauntlet verify_v79.py 55/55, golden master factor 6) pero el ARTEFACTO de entrega quedó sin verificar en ambas direcciones: (a) update_czai.ps1 nunca se parseó en entorno alguno (pwsh ausente en sandbox, sin sustituto estático) — I.3.b delega el funcionamiento en Windows al Director POR DISEÑO, y esa delegación exigía un pre-vuelo sandbox que no existía; (b) no se simuló C1/C2 contra el zip producido (habría cazado el MANIFIESTO ausente en una invocación); (c) sin regla de encoding para .ps1 instanciados (plantilla madre y hermano update_estrategia.ps1 en ASCII puro de facto, sin regla de iure; el em-dash se inyectó en la instanciación verbatim desde pipeline.py:339). Verificación de INTEGRIDAD (SHA256 bytes=listado) ≠ verificación de VALIDEZ (bytes ejecutables en destino); la cadena se rompió en la costura entre entornos. verify_v79.py confirmado con 0 checks de .ps1/empaquetado.
+
+**Qué se hizo:** `scripts/validate_entrega.py` v1.0 (stdlib, umbral cero, exit 0/1): E1 manifiesto dentro del zip, E2 hashes manifiesto<->zip sin extras, E3 VERSION, E4 Total archivos, E5 encoding .ps1 (BOM UTF-8 o ASCII puro + conteo de comillas fantasma CP1252->U+201C/D), E6 ficheros críticos, E7 $VersionEntrega. Matriz de pruebas: r2 real 7/7 PASS exit 0; negativo 1 (zip sin manifiesto) E1 cazado; negativo 2 (ps1 sin BOM con manifiesto coherente) E5 cazado x3 con diagnóstico exacto. Bug de CLI propio del validador (flag --version sin parsear -> falsos FAIL E3/E7) detectado en primera pasada y corregido antes del uso real. Regla operativa vigente: NINGÚN zip sube a Download/ sin exit 0 del pre-vuelo.
+
+**Pendiente (a decisión del Director):** propagar regla de encoding + balance a plantilla R5 del meta-proyecto; pre-vuelo como paso numerado I.3.a-bis.
+
+**Nota de registro (NH20):** esta entrada se asenta FUERA DE ORDEN (tras la 36) porque en su turno el append se prometió en el reply pero NO se ejecutó — desviación de proceso registrada como lección: todo append de worklog se ejecuta en el turno que lo genera, nunca solo en el reply. Marcador de la sesión 36 normalizado a la forma canónica acentuada (cambio cosmético documentado aquí; contenido intacto).
+
+<!-- sesión: 35 -->
+
+
+----
+
+## Sesión 37 — 2026-12-20 — CZAI — Hotfix v7.9-r4 (sentencia a sentencia; orden del Director: hooks al EP)
+
+**Tarea (trace 1a293ea083063a89):** La r3 llegó a ejecutarse en Windows (el fix r3 del backtick funcionó: el script corrió y generó su informe de problema). Fallaron 2 de 48 sentencias (12 y 45). El Director reprocha: NO se hizo la verificación sentencia a sentencia (ejecutar cada sentencia en Linux contra el grafo, simulando Windows); ordena informar al agente EP con CADA error ejemplificado para implementar un hook en la próxima versión de la estrategia, y pedir al agente encargado el GRAFO del ps1 para verificación en cada entrega.
+
+**Causas raíz r4 (dos clases nuevas, ambas probadas):**
+- **s12 (sentencia anclada a grafo obsoleto):** `assert 'updated_at' in inspect.getsource(AuditorWorkspace.auditar_completitud)` — la enmienda R1 v7.9 delegó la persistencia a `PendingTasksStore` (literal `updated_at` migró a `_escribir_atomica`, `pending_tasks.py:647`) y la sentencia v7.1.1 NO se regeneró → AssertionError en Windows Y en sandbox (reproducido exacto). Código correcto, test de superficie viejo.
+- **s45 (divergencia de versión Python):** `verify_v79.py:993-995` f-string con campo de reemplazo multi-linea — legal SOLO en Python 3.12+ (PEP 701). Sandbox 3.12.16 → 55/55 PASS con y sin -I; Python del Director < 3.12 → SyntaxError línea 993 (informe sin cabecera Traceback = firma de SyntaxError). Escáner tokenize propio sobre 173 ficheros: hit único (tras fix) — el resto del grafo es compatible <3.12 (los bloques grandes son triple-quoted con campos de una línea, legales desde 3.6).
+- **Colateral (fidelidad):** `& cmd.exe /c $cmd 2>&1` + `$ErrorActionPreference=Stop` → primera línea de stderr = ErrorRecord → excepción → catch captura SOLO la primera línea → informe con tracebacks truncados.
+
+**Qué se hizo:**
+- Sentencia 12 reescrita al grafo v7.9: `alta_compat` en `auditar_completitud` + `'_pending_tasks.json'` en módulo `pending_tasks` + `'updated_at'` en `PendingTasksStore._escribir_atomica`.
+- `scripts/verify_v79.py`: expresión precomputada `pt2_ausente` fuera del f-string + texto ASCII → compatible >= 3.8 (55/55 PASS re-verificado).
+- 3 bucles del ps1 (C3/C4/E2E): `cmd.exe /c ($cmd + " 2>&1")` → stderr unida a stdout dentro de cmd → sin ErrorRecord → evidencia completa + $LASTEXITCODE correcto.
+- Guarda de versión en C3: `sys.version_info >= (3, 9)` con mensaje claro.
+- **Hook institucionalizado:** `scripts/verify_sentencias.py` v1.0 — gate0 (escaneo PEP 701 en todo el grafo) + extracción de las 55 sentencias del ps1 + EJECUCIÓN REAL una a una (cwd=raiz, PYTHONPATH=padre, timeout 600s) → umbral cero. Integrado como **E10** de `validate_entrega.py` (que ahora ejecuta el pre-vuelo completo E1-E10 contra el update_czai.ps1 EXTRAÍDO DEL ZIP).
+- r4 empaquetada: 2 ficheros corregidos + 3 herramientas de pre-vuelo INCLUIDAS en el zip (validate_entrega.py, ps_lexer_check.py, verify_sentencias.py) — 314 entradas, manifiesto regenerado 313/313.
+- **Informe al agente EP entregado:** `Download/informe_hook_entregas_EP_v7.9.md` — cronología r1-r4 con cada error ejemplificado + especificación de hooks H0-H6 (H0 = grafo del ps1 entregado y verificado en cada ciclo; H3 = sentencia a sentencia obligatoria; H4 = compatibilidad de versión) + estado (implementados en CZAI-r4; pendiente decisión del EP para estándar del meta-proyecto).
+
+**Verificación:**
+- Ejecución real sentencia a sentencia: **55/55 PASS** (C3=2, C4=45, E2E=8; incluye las 4 suites pytest y verify_v79.py con -I).
+- Pre-vuelo r4: **E1-E10 = 10/10 PASS** (313/313 hashes).
+- Negativos del hook: sentencia stale sintetizada → E10 RECHAZO con el mismo AssertionError del Director; (anteriores: sin manifiesto → E1; sin BOM → E5; backtick → E8 ola 148→677 exacta).
+
+**Evidencia:** `Download/contexto_zai_v7.9.zip` r4 — 1.667.334 bytes; SHA256 `c0dbd5457bbfc95618164087a1ee05efea7e528c08a7f5901dbecc3e619e7c63`; MD5 `bc4b41adb8c9bd9258d4c6c23ff527da`. Informe EP: `Download/informe_hook_entregas_EP_v7.9.md`.
+
+**Pendiente:** Director re-ejecuta I.3.b con r4 (verificar SHA256 empieza por c0dbd545). Si pasa → I.3.c GitHub + I.3.e re-clonado. EP decide incorporación de H0-H6 al estándar meta-proyecto. C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
+
+<!-- sesión: 37 -->

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# verify_sentencias.py -- hook de verificacion SENTENCIA A SENTENCIA v1.0 (sesion 37)
+# verify_sentencias.py -- hook de verificacion SENTENCIA A SENTENCIA v1.1 (sesion 38)
 # Origen: orden del Director (trace 1a293ea083063a89). La I anterior verifico sintaxis
 # (E8/E9) pero NO ejecuto cada sentencia contra el grafo en un entorno equivalente al
 # Windows del Director (PYTHONPATH = padre del repo, cwd = raiz del repo). Resultado:
@@ -8,6 +8,17 @@
 # en verify_v79.py). Este hook ejecuta TODAS las sentencias de update_czai.ps1
 # (CondicionesPrevias + SentenciasPrueba + TestsE2E) una a una contra el repo y
 # bloquea la entrega si ALGUNA falla (umbral cero).
+#
+# v1.1 (sesion 38): SIMULACION DE CODEPAGE WINDOWS. Origen: fallo r4-C4-s45 en el
+# Windows del Director (PROBLEMA_ENTREGA 2026-12-20 19:36) -- verify_v79.py imprimo
+# U+2286 en una evidencia y el stdout redirigido por cmd.exe usa la codepage ANSI
+# (CP1252) -> UnicodeEncodeError; en Linux UTF-8 era invisible (55/55 PASS). La v1.0
+# ejecutaba cada sentencia con stdout UTF-8: ese era el agujero. Dos capas nuevas:
+#   (a) dinamica: PYTHONIOENCODING=cp1252:strict en TODAS las sentencias; las que
+#       usan -I (ignoran variables de entorno) se envuelven en runpy con
+#       reconfigure(encoding='cp1252', errors='strict');
+#   (b) estatica: todo literal dentro de print() de cada sentencia -c debe ser
+#       CP1252-encodable (caza sin ejecutar).
 #
 # Ademas (gate 0): escaneo de compatibilidad Python < 3.12 -- f-strings cuyo campo de
 # reemplazo cruza lineas (PEP 701, ilegal antes de 3.12; SyntaxError silencioso que el
@@ -17,13 +28,43 @@
 # Exit 0 = 100% PASS; exit 1 = fallos.
 
 import argparse
+import ast
 import glob
 import os
+import re
 import subprocess
 import sys
 import tokenize
 
 RE_TIMEOUT = 600  # segundos por sentencia (suites pytest incluidas)
+
+# Envoltorio para sentencias -I (modo aislado: ignoran PYTHONIOENCODING). Reproduce
+# el stdout ANSI de Windows (CP1252 estricto) manteniendo __file__/argv intactos.
+PY_CP1252_RUNNER = (
+    'python3 -c "import sys, runpy; '
+    "sys.stdout.reconfigure(encoding='cp1252', errors='strict'); "
+    "sys.stderr.reconfigure(encoding='cp1252', errors='strict'); "
+    "objetivo = sys.argv[1]; sys.argv = [objetivo]; "
+    "runpy.run_path(objetivo, run_name='__main__')\""
+)
+
+
+def escanear_prints_cp1252(codigo):
+    """Estatica: literales dentro de print() de sentencias -c deben ser CP1252-ok."""
+    try:
+        arbol = ast.parse(codigo)
+    except SyntaxError:
+        return []
+    ofensores = []
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Name) and nodo.func.id == "print":
+            for sub in ast.walk(nodo):
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                    try:
+                        sub.value.encode("cp1252")
+                    except UnicodeEncodeError:
+                        ofensores.append(sub.value[:60])
+    return ofensores
 
 
 def gate0_compat_py311(repo):
@@ -109,6 +150,11 @@ def preparar(sentencia, repo):
         s = s[len(prefijo):]
     if "$" in s:
         return None, f"sentencia con variable PS sin resolver: {s[:80]}"
+    # v1.1: las sentencias -I ignoran PYTHONIOENCODING (modo aislado) -> envolver en
+    # runpy con reconfigure(cp1252, strict) para simular el stdout ANSI de Windows.
+    m = re.match(r"^python(?:3|\.exe)?\s+-I\s+(.+)$", s)
+    if m:
+        s = PY_CP1252_RUNNER + " " + m.group(1)
     return s, None
 
 
@@ -151,6 +197,8 @@ def main():
 
     env = dict(os.environ)
     env["PYTHONPATH"] = parent + os.pathsep + env.get("PYTHONPATH", "")
+    # v1.1: codepage Windows simulada -- stdout/stderr de cada hijo en CP1252 estricto
+    env["PYTHONIOENCODING"] = "cp1252:strict"
 
     fallos = []
     idx = 0
@@ -162,6 +210,14 @@ def main():
             fallos.append(f"{etiqueta}: {err}")
             print(f"[{idx:3}/{total}] {etiqueta}: MALFORMADA ({err})")
             continue
+        # v1.1 capa estatica: literales de print() no encodables en CP1252
+        m_c = re.match(r'^python(?:3|\.exe)?\s+-c\s+"(.*)"$', s) if s else None
+        if m_c:
+            ofensores = escanear_prints_cp1252(m_c.group(1))
+            if ofensores:
+                fallos.append(f"{etiqueta}: literal de print() no encodable en CP1252: {ofensores[0]}")
+                print(f"[{idx:3}/{total}] {etiqueta}: FAIL (literal no-CP1252 en print: {ofensores[0]})")
+                continue
         try:
             r = subprocess.run(s, shell=True, cwd=repo, env=env,
                                capture_output=True, text=True, timeout=RE_TIMEOUT)
@@ -185,8 +241,8 @@ def main():
         for f in fallos:
             print("  -", f)
         return 1
-    print(f"VEREDICTO: {total}/{total} sentencias PASS (ejecucion real, cwd=repo, "
-          f"PYTHONPATH=padre) -- apta para I.3.b")
+    print(f"VEREDICTO: {total}/{total} sentencias PASS (ejecucion real cwd=repo, "
+          f"PYTHONPATH=padre, stdout CP1252 estricto simulado) -- apta para I.3.b")
     return 0
 
 
