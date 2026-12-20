@@ -38,6 +38,7 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -52,6 +53,18 @@ for _flujo in (sys.stdout, sys.stderr):
         _flujo.reconfigure(encoding="ascii", errors="backslashreplace")
     except (AttributeError, ValueError):
         pass
+
+# r6 (sesion 39): determinismo de red del gauntlet. TODO su trafico es local
+# (stubs 127.0.0.1 y puertos cerrados); en Windows el opener global de urllib
+# se construye UNA vez por proceso con el proxy del REGISTRO del sistema
+# (getproxies_registry) y se CACHEA: si un proxy de sistema estaba activo en
+# ese instante (fallo r5-C4-s45: r4 PASS 19:36 vs r5 FAIL 20:22 con el mismo
+# codigo), TODAS las conexiones loopback posteriores salian por el proxy ->
+# WinError 10061 -> N0 degeneraba contra un stub VIVO. Instalamos opener sin
+# proxy para todo el proceso: el gauntlet jamas habla con la red externa.
+urllib.request.install_opener(
+    urllib.request.build_opener(urllib.request.ProxyHandler({}))
+)
 
 # ============================================================
 # Constantes de configuracion (NH21)
@@ -355,6 +368,7 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
     en N0 con resuelta_por='N0_mb' y N1/N2 NO se invocan (contadores 0)."""
     contenido_stub = "TEXTO_STUB_N0_RESUELVE_EN_EL_PRIMER_NIVEL"
     llamadas = {"N1": 0, "N2": 0}
+    hits = {"health": 0, "completions": 0}
 
     class _StubMB(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:
@@ -370,6 +384,7 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
 
         def do_GET(self) -> None:
             if self.path.startswith("/health"):
+                hits["health"] += 1
                 self._json({"status": "ok", "models": ["glm-4-flash"]})
             else:
                 self.send_response(404)
@@ -377,6 +392,7 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
 
         def do_POST(self) -> None:
             if self.path.startswith("/v1/chat/completions"):
+                hits["completions"] += 1
                 self._json({
                     "request_id": "stub-bc01",
                     "usage": {"total_tokens": 42},
@@ -390,6 +406,21 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
     puerto = srv.server_address[1]
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
+
+    # r6: sonda de disponibilidad del fixture (evita carreras de arranque del
+    # hilo servidor en maquinas frias). La sonda NO cuenta como trafico del
+    # sujeto: se resetean los contadores tras verificar que el stub responde.
+    _plazo = time.time() + 5.0
+    while time.time() < _plazo:
+        try:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{puerto}/health", timeout=1.0
+            ) as _r:
+                if getattr(_r, "status", 200) == 200:
+                    break
+        except Exception:
+            time.sleep(0.1)
+    hits["health"] = 0
 
     from contexto_zai import config as cfg
     from contexto_zai.pipeline_cascada import CascadaAccesoLLM
@@ -437,9 +468,11 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
         and llamadas == {"N1": 0, "N2": 0}
     )
     ev = (
-        f"stub OpenAI en 127.0.0.1:{puerto} (GET /health=200, POST /v1/chat/"
-        f"completions=200) -> retorno={resultado[0]} ({len(resultado[1])} chars), "
-        f"resuelta_por={resuelta_por!r}, contadores N1/N2={llamadas} (0 invocaciones)"
+        f"stub OpenAI en 127.0.0.1:{puerto} -> trafico REAL medido en el stub: "
+        f"GET /health x{hits['health']} (200), POST /v1/chat/completions "
+        f"x{hits['completions']} (200); retorno={resultado[0]} "
+        f"({len(resultado[1])} chars), resuelta_por={resuelta_por!r}, "
+        f"contadores N1/N2={llamadas} (exigido: 0 invocaciones)"
     )
     return ok, ev
 

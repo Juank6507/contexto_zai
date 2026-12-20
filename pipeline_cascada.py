@@ -1136,6 +1136,7 @@ class CascadaAccesoLLM:
             ``self.resuelta_por="N0_mb"``); ``(False, "")`` si degenera.
         """
         import urllib.error
+        import urllib.parse
         import urllib.request
 
         try:
@@ -1158,11 +1159,29 @@ class CascadaAccesoLLM:
         health_url = base_url + (
             (plugin.get("paths") or {}).get("health") or "/health"
         )
+        # r6 (sesion 39): el trafico hacia un Model Broker en LOOPBACK jamas
+        # sale por un proxy. En Windows, urlopen usa el opener global construido
+        # UNA sola vez por proceso con el proxy del REGISTRO del sistema
+        # (getproxies_registry) y lo cachea: si un proxy de sistema estaba
+        # activo en ese instante, la health/call al broker local salia por el
+        # proxy -> WinError 10061 -> N0 degeneraba SIEMPRE (fallo r5-C4-s45:
+        # r4 PASS 19:36 vs r5 FAIL 20:22 con el mismo codigo). Para host de
+        # loopback construimos un opener explicito SIN proxy; para host externos
+        # se respeta el comportamiento estandar (proxy si el sistema lo declara).
+        _anfitrion = (
+            urllib.parse.urlparse(base_url).hostname or ""
+        ).lower().strip("[]")
+        if _anfitrion in ("127.0.0.1", "localhost", "::1"):
+            _opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({})
+            )
+        else:
+            _opener = urllib.request.build_opener()
         health_timeout = float(
             (plugin.get("timeouts") or {}).get("health_s") or 5
         )
         try:
-            with urllib.request.urlopen(
+            with _opener.open(
                 urllib.request.Request(health_url, method="GET"),
                 timeout=health_timeout,
             ) as resp:
@@ -1223,7 +1242,7 @@ class CascadaAccesoLLM:
                 headers=headers,
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=call_timeout) as resp:
+            with _opener.open(req, timeout=call_timeout) as resp:
                 status = getattr(resp, "status", 200)
                 raw_body = resp.read()
             if status != 200:

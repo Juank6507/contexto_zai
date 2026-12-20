@@ -1482,3 +1482,30 @@ El otro agente CZAI diagnosticó que v7.5.2 detectaba carencias (Fix 2) pero no 
 **Pendiente:** Director re-ejecuta I.3.b con r4 (verificar SHA256 empieza por c0dbd545). Si pasa → I.3.c GitHub + I.3.e re-clonado. EP decide incorporación de H0-H6 al estándar meta-proyecto. C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
 
 <!-- sesión: 37 -->
+
+## Sesión 38 — 2026-12-20 — CZAI — Hotfix v7.9-r5 (codepage CP1252; orden del Director: usar el .ps1 v7.8 como muestra)
+
+**Fase DCEPI:** I (I.3.b) — umbral cero, iteración r5. Entrada: `PROBLEMA_ENTREGA_contexto_zai_v7.9.txt` (2026-12-20 19:36, zip r4 SHA256 `c0dbd545...`).
+
+**Síntoma:** C4 s45 (`python -I scripts/verify_v79.py`) crash a mitad del Bloque B: `UnicodeEncodeError: 'charmap' codec can't encode character '\u2286' in position 259` en `_reg` (print de evidencia, verify_v79.py:114). Todo lo previo PASS (FICHA-HASH, C-01..C-13, TEST bc01/bc02).
+
+**Diagnóstico (con el .ps1 v7.8 como muestra, orden del Director):** diff completo `git show d7e6166:update_czai.ps1` ↔ v7.9: la plantilla v1.1 es idéntica; la v7.9 SOLO añade 10 sentencias BC + la llamada `-I scripts/verify_v79.py` + `$VersionEntrega` + captura stderr (H5). **El .ps1 NO falló**: ejecutó s45 y capturó el traceback completo (H5 funcionó). El que murió es el script python NUEVO de la v7.9: su evidencia contiene `⊆` (U+2286) en `test_bc03_unica_puerta` (verify_v79.py:506) y el stdout redirigido por cmd.exe usa la codepage ANSI (CP1252), que no puede representarlo. La v7.8 no tenía este riesgo: sus sentencias imprimen solo ASCII. Reproducido byte a byte en sandbox con stdout CP1252 estricto ANTES del fix (mismo U+2286/posición 259/_reg:114).
+
+**Causa raíz (clase nueva: OUTPUT-ENCODING):** H0-H6 cubrían encoding del .ps1 (H1), sintaxis (H2), ejecución real (H3) — pero H3 v1.0 ejecutaba con stdout UTF-8 de Linux: ángulo ciego. Lección: **ejecutar ≠ imprimir** — el gauntlet murió CONTANDO un test que iba a PASAR.
+
+**Qué se hizo:**
+- `verify_v79.py` r5: guardia de salida al arrancar — `reconfigure(stdout/stderr → ascii, backslashreplace)`: evidencia sobrevive a cualquier codepage (CP1252/CP850/CP437); 3 evidencias ASCII-ificadas (`⊆`→`subconjunto-de`, `excepción`→`excepcion`, `líneas/sólo`→`lineas/solo`).
+- `verify_sentencias.py` v1.0 → v1.1: capa dinámica (`PYTHONIOENCODING=cp1252:strict` en TODAS las sentencias; las `-I` envueltas en `runpy` con `reconfigure` strict manteniendo `__file__`/argv) + capa estática (literales de `print()` de cada sentencia `-c` deben ser CP1252-encodables).
+- `validate_entrega.py` v1.2: contrato E10 con simulación de codepage.
+- MANIFIESTO_ENTREGA.txt regenerado (r5, 313/313); zip reconstruido (314 entradas); sidecar SHA256 regenerado.
+
+**Verificación:**
+- `verify_v79.py`: 55/55 criterios PASS (UTF-8) Y 55/55 PASS (stdout CP1252 simulado).
+- `verify_sentencias.py` v1.1: **55/55 sentencias PASS bajo CP1252 estricto** (C3=2, C4=45, E2E=8; gate0 174 ficheros .py; incluida s45 envuelta y las 4 suites pytest).
+- Pre-vuelo r5: **E1-E10 = 10/10 PASS** (313/313 hashes, extras=0).
+
+**Evidencia:** `Download/contexto_zai_v7.9.zip` r5 — 1.674.904 bytes; SHA256 `557a8f22facf8da8dca26b0a7e916ffb206ca2b895bf67c015b1f265ff8d1901`. Informe EP actualizado: `Download/informe_hook_entregas_EP_v7.9.md` (anexo sesión 38: hook **H7** simulación de codepage, capa dinámica + estática + defensa en origen).
+
+**Pendiente:** Director re-ejecuta I.3.b con r5 (verificar SHA256 empieza por `557a8f22`). Si pasa → I.3.c GitHub + I.3.e re-clonado. EP decide incorporación H0-H7 al estándar meta-proyecto (plantilla ps1 + R5 + dcepi.md). C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
+
+<!-- sesión: 38 -->
