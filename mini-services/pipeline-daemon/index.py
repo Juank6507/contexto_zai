@@ -76,6 +76,260 @@ open(str(_serve_log_path), 'w').close()  # v7.7 LOG-1: truncar log al arranque
 log.info("v7.5 D10: RotatingFileHandler instalado en %s (max 10MB, 3 backups)", _serve_log_path)
 
 
+# ============================================================
+# v7.9 F4 (C-05 / BC-05): endpoints de bloques — catálogo, baremo,
+# pre-filtro estático y cumplimentación de pT (DATO declarado, NH21).
+# ------------------------------------------------------------
+# Las antiguas tareas W1 (resumen) y W2-fusionado (extract) del worker
+# bun migran a endpoints del daemon (spec v7.9 §3.6.4; plan F4). Cada
+# endpoint declara catálogo y baremo como constante de módulo (el baremo
+# viaja a la pT como ``baremo_aplicado`` — BC-08.2); el pre-filtro
+# estático barato (longitud/secciones/prohibidos) vive AQUÍ (BC-08.1) y
+# actúa ANTES del Crítico central único (pipeline_w3.py, vía cascada).
+# Regla de hierro (I-3): generación SOLO LLM por la ÚNICA puerta
+# (``CascadaAccesoLLM.procesar_tarea_generacion``) — sin fallback
+# determinista en estos endpoints.
+# ============================================================
+
+ENDPOINTS_BLOQUES = {
+    "/generar-resumen-bloque": {
+        "tipo": "resumen_bloque",
+        "artefacto": "RESUMEN",
+        # Baremo (dato): semántica de la antigua W1 del worker — párrafo
+        # único de 600-900 chars sin etiquetas (composición propia v7.9).
+        "baremo": {
+            "min_len": 600,
+            "max_len": 900,
+            "oraciones_exactas": 4,
+            "secciones": [],
+            "prohibidos": [
+                "Decisiones destacadas:", "Tema central:", "__", "TODO", "TBD",
+            ],
+        },
+    },
+    "/generar-extract-bloque": {
+        "tipo": "extract_bloque",
+        "artefacto": "extract",
+        # Baremo (dato): JSON único con las 3 piezas de la antigua
+        # W2-fusionado (nombre/decisiones/temas).
+        "baremo": {
+            "min_len": 20,
+            "secciones": ["nombre", "decisiones", "temas"],
+            "prohibidos": ["__", "TODO", "TBD"],
+        },
+    },
+}
+
+# v7.9 F4 (NH21): umbrales como configuración de módulo (no en la lógica).
+RESUMEN_BLOQUE_MAX_ENTRADA = 50000  # tope de entrada del bloque (W1 worker)
+RESPONSES_DIRNAME = "_responses"  # canal de bloques (compat física BC-05.3)
+
+
+def _iso_now() -> str:
+    """v7.9 F4: sello ISO-8601 UTC (portable, NH29)."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _prompt_resumen_bloque(contenido_bloque: str, feedback_critico: str = "") -> str:
+    """v7.9 F4 (i): compone el prompt de resumen (antigua W1 del worker).
+
+    Composición PROPIA v7.9 con la semántica del golden master (párrafo
+    único 600-900 chars, 4 oraciones con estructura fija, etiquetas
+    prohibidas) — sin copiar cadenas muertas del worker (BC-04.1).
+    """
+    reglas = [
+        "Lee el siguiente bloque de intercambios entre un Director y un agente",
+        "y genera UN resumen con estas reglas rígidas:",
+        "",
+        "FORMATO OBLIGATORIO:",
+        "- Un único párrafo de texto natural (sin secciones, listas ni numeración).",
+        "- Longitud entre 600 y 900 caracteres.",
+        "- Exactamente 4 oraciones, separadas por punto y seguido.",
+        "- Sin negritas, sin MAYÚSCULAS sostenidas, sin emojis, sin código ni rutas.",
+        "- Prohibido usar etiquetas tipo 'Decisiones destacadas:' o 'Tema central:'.",
+        "",
+        "ESTRUCTURA DE LAS 4 ORACIONES:",
+        "1. Tema central del bloque (qué se discutió).",
+        "2. Decisiones principales tomadas (si no hay: 'sin decisiones formales').",
+        "3. Temas específicos mencionados (2-3 keywords).",
+        "4. Tipo de actividad (debugging/diseño/implementación/discusión).",
+    ]
+    if feedback_critico:
+        reglas += [
+            "",
+            "CORRECCIÓN OBLIGATORIA del Crítico (iteración previa rechazada):",
+            str(feedback_critico),
+        ]
+    cuerpo = str(contenido_bloque or "")[:RESUMEN_BLOQUE_MAX_ENTRADA]
+    if len(str(contenido_bloque or "")) > RESUMEN_BLOQUE_MAX_ENTRADA:
+        cuerpo += "\n...(contenido truncado)..."
+    return "\n".join(reglas) + "\n\nBloque:\n" + cuerpo + "\n\nResumen:"
+
+
+def _prompt_extract_bloque(resumen: str, feedback_critico: str = "") -> str:
+    """v7.9 F4 (i): compone el prompt de extracción (antigua W2-fusionado).
+
+    Devuelve EXCLUSIVAMENTE JSON con ``nombre``/``decisiones``/``temas``
+    (composición propia v7.9, semántica del golden master).
+    """
+    reglas = [
+        "Basándote en el resumen de un bloque de chat que te doy a continuación,",
+        "extrae TRES piezas de información. Devuelve EXCLUSIVAMENTE un JSON",
+        "válido con esta forma exacta:",
+        "",
+        '{"nombre": "<snake_case, max 5 palabras>", "decisiones": '
+        '["DECISION: ... | ALCANCE: ..."], "temas": ["tema_uno", "tema_dos"]}',
+        "",
+        "Reglas:",
+        '- "nombre": snake_case, máximo 5 palabras, captura el tema central.',
+        '- "decisiones": lista (vacía si no hay decisiones explícitas); cada '
+        'item con formato "DECISION: ... | ALCANCE: ...".',
+        '- "temas": lista de máximo 5 temas en snake_case.',
+        "- Ningún texto fuera del JSON (sin markdown, sin explicaciones).",
+    ]
+    if feedback_critico:
+        reglas += [
+            "",
+            "CORRECCIÓN OBLIGATORIA del Crítico (iteración previa rechazada):",
+            str(feedback_critico),
+        ]
+    return "\n".join(reglas) + "\n\nResumen:\n" + str(resumen or "") + "\n\nJSON:"
+
+
+def _parsear_json_tolerante(texto: str):
+    """v7.9 F4: parseo JSON tolerante a fences markdown (semántica W2)."""
+    import re as _re
+    limpio = _re.sub(r"^```(?:json)?\s*", "", str(texto or "").strip(), flags=_re.I)
+    limpio = _re.sub(r"\s*```\s*$", "", limpio).strip()
+    try:
+        return json.loads(limpio)
+    except (json.JSONDecodeError, ValueError):
+        return None
+
+
+def prefiltro_resumen_bloque(
+    contenido: str, baremo: Optional[dict] = None,
+) -> tuple:
+    """v7.9 F4 (iii): PRE-FILTRO estático barato del resumen (BC-08.1).
+
+    Chequea longitud, secciones y prohibidos (matiz híbrido conciliado:
+    el baremo COMPLETO lo aplica el Crítico central único vía cascada).
+    Importable para verificación mecánica sin llamar a la cascada.
+
+    Returns:
+        (ok, motivo) — ok=True si pasa el pre-filtro.
+    """
+    baremo = dict(baremo or ENDPOINTS_BLOQUES["/generar-resumen-bloque"]["baremo"])
+    texto = str(contenido or "").strip()
+    if not texto:
+        return False, "contenido vacío"
+    min_len = int(baremo.get("min_len", 0) or 0)
+    max_len = int(baremo.get("max_len", 0) or 0)
+    if min_len and len(texto) < min_len:
+        return False, f"resumen demasiado corto ({len(texto)} < {min_len} chars)"
+    if max_len and len(texto) > max_len:
+        return False, f"resumen demasiado largo ({len(texto)} > {max_len} chars)"
+    for seccion in baremo.get("secciones", []) or []:
+        if seccion not in texto:
+            return False, f"falta sección: {seccion}"
+    for prohibido in baremo.get("prohibidos", []) or []:
+        if prohibido in texto:
+            return False, f"contiene prohibido: {prohibido}"
+    return True, ""
+
+
+def prefiltro_extract_bloque(
+    contenido: str, baremo: Optional[dict] = None,
+) -> tuple:
+    """v7.9 F4 (iii): PRE-FILTRO estático barato del extract (BC-08.1).
+
+    Exige JSON válido con las secciones-clave del baremo
+    (``nombre``/``decisiones``/``temas``) y ausencia de prohibidos.
+    """
+    baremo = dict(baremo or ENDPOINTS_BLOQUES["/generar-extract-bloque"]["baremo"])
+    texto = str(contenido or "").strip()
+    if not texto:
+        return False, "contenido vacío"
+    parseado = _parsear_json_tolerante(texto)
+    if not isinstance(parseado, dict):
+        return False, "la respuesta no es un JSON válido de objeto"
+    for seccion in baremo.get("secciones", []) or []:
+        if seccion not in parseado:
+            return False, f"falta clave JSON: {seccion}"
+    for prohibido in baremo.get("prohibidos", []) or []:
+        if prohibido in texto:
+            return False, f"contiene prohibido: {prohibido}"
+    return True, ""
+
+
+PREFILTROS_BLOQUES = {
+    "/generar-resumen-bloque": prefiltro_resumen_bloque,
+    "/generar-extract-bloque": prefiltro_extract_bloque,
+}
+
+PROMPTS_BLOQUES = {
+    "/generar-resumen-bloque": _prompt_resumen_bloque,
+    "/generar-extract-bloque": _prompt_extract_bloque,
+}
+
+
+def cumplimentar_pending_task(pt: dict, endpoint_path: str) -> dict:
+    """v7.9 F4 (vi / BC-07.2): EL ENDPOINT cumplimenta una pT incompleta.
+
+    Rellena SOLO los campos ausentes del esquema v2.0 con SU catálogo y
+    SU baremo (dato de módulo); no toca los campos presentes (I-11). El
+    W3 no completifica por su cuenta (BC-07.1) — la cumplimentación vive
+    aquí y la persistencia la hace el llamador vía el módulo único
+    ``pending_tasks.py`` (H4).
+
+    Returns:
+        La pT cumplimentada (dict completa según ``CAMPOS_OBLIGATORIOS``).
+
+    Raises:
+        ValueError: endpoint sin catálogo declarado o pT no-dict.
+    """
+    from contexto_zai.pending_tasks import (
+        CAMPOS_OBLIGATORIOS,
+        DEFAULT_MAX_ITER,
+        ORDEN_BLOQUES,
+    )
+
+    catalogo = ENDPOINTS_BLOQUES.get(endpoint_path)
+    if not isinstance(pt, dict):
+        raise ValueError(f"v7.9 F4: pT no es dict: {type(pt).__name__}")
+    if not catalogo:
+        raise ValueError(
+            f"v7.9 F4: endpoint {endpoint_path} sin catálogo de cumplimentación"
+        )
+    cumplida = dict(pt)
+    cumplida.setdefault("task_id", f"{catalogo['tipo']}_{_iso_now()}")
+    cumplida.setdefault("tipo", catalogo["tipo"])
+    defaults = {
+        "endpoint": endpoint_path,
+        "orden": int(ORDEN_BLOQUES),
+        "status": "pendiente",
+        "iteracion": 1,
+        "max_iter": int(DEFAULT_MAX_ITER),
+        "porque_rechazada": "",
+        "feedback_historial": [],
+        "baremo_aplicado": dict(catalogo["baremo"]),
+        "creada_por": "endpoint",
+        "creada_en": _iso_now(),
+        "resuelta_en": None,
+        "resuelta_por": None,
+    }
+    for campo, valor in defaults.items():
+        if campo not in cumplida:
+            cumplida[campo] = valor
+    faltantes = [c for c in CAMPOS_OBLIGATORIOS if c not in cumplida]
+    if faltantes:
+        raise ValueError(
+            f"v7.9 F4: pT sigue incompleta tras cumplimentación: {faltantes}"
+        )
+    return cumplida
+
+
 class PipelineDaemonServer:
     """Mini HTTP server que expone la API pública del proceso contexto_zai.
 
@@ -247,6 +501,16 @@ class PipelineDaemonServer:
                     return
                 if self.path == "/generar-objetivo-interno":
                     self._send_json(server_self._handle_generar_objetivo_interno(body))
+                    return
+                # v7.9 F4 (C-05/BC-05): endpoints de bloques (antiguas tareas
+                # W1/W2 del worker). Generación vía la ÚNICA puerta (cascada),
+                # pre-filtro estático propio (BC-08.1) y cumplimentación de
+                # pT incompleta (BC-07.2).
+                if self.path == "/generar-resumen-bloque":
+                    self._send_json(server_self._handle_generar_resumen_bloque(body))
+                    return
+                if self.path == "/generar-extract-bloque":
+                    self._send_json(server_self._handle_generar_extract_bloque(body))
                     return
 
                 # 404
@@ -813,6 +1077,217 @@ class PipelineDaemonServer:
         except Exception as e:
             log.exception("enriquecer-bloque falló")
             return {"error": str(e)}
+
+    # ============================================================
+    # v7.9 F4 (C-05/BC-05): handlers de los endpoints de bloques.
+    # ------------------------------------------------------------
+    # Patrón común: (i) composición del prompt (migrada del worker,
+    # composición propia); (ii) ÚNICA puerta LLM = cascada
+    # (``CascadaAccesoLLM.procesar_tarea_generacion``, BC-03.1) — sin
+    # fallback determinista (I-3); (iii) pre-filtro estático propio
+    # (BC-08.1, ANTES del crítico central); (iv) escritura física del
+    # resultado donde el canal de bloques lo espera (BC-05.3 — RESUMEN:
+    # en el bloque + artefactos en ``_responses/``, verificado por
+    # ``CicloW3._bloque_esta_completo``); (v) catálogo/baremo declarados
+    # como dato (módulo); (vi) pT incompleta → la cumplimenta el
+    # endpoint con SU catálogo/baremo y se persiste vía el módulo único
+    # (BC-07.2).
+    # ============================================================
+    def _handle_generar_resumen_bloque(self, body: dict) -> dict:
+        """v7.9 F4: POST /generar-resumen-bloque → resumen del bloque (W1)."""
+        return self._generar_bloque_generico(body, "/generar-resumen-bloque")
+
+    def _handle_generar_extract_bloque(self, body: dict) -> dict:
+        """v7.9 F4: POST /generar-extract-bloque → extract JSON del bloque (W2)."""
+        return self._generar_bloque_generico(body, "/generar-extract-bloque")
+
+    def _generar_bloque_generico(self, body: dict, endpoint_path: str) -> dict:
+        """v7.9 F4: patrón común de los endpoints de bloques (C-05.k1/k2)."""
+        workspace_dir = body.get("workspace_dir") or str(WORKSPACE_DIR)
+        catalogo = ENDPOINTS_BLOQUES[endpoint_path]
+        tipo = catalogo["tipo"]
+        pt = body.get("pending_task") if isinstance(body.get("pending_task"), dict) else {}
+        bloque_id = (
+            body.get("bloque_id")
+            or (pt.get("datos_entrada") or {}).get("bloque_id")
+            or ""
+        )
+        feedback = body.get("feedback_critico") or ""
+        try:
+            # (vi) BC-07.2: pT incompleta entregada al endpoint → la
+            # cumplimenta con SU catálogo/baremo y se persiste (módulo
+            # único); comparación JSON antes/después verificable en disco.
+            if pt:
+                from contexto_zai.pending_tasks import (
+                    CAMPOS_OBLIGATORIOS,
+                    PendingTasksStore,
+                )
+                faltantes = [c for c in CAMPOS_OBLIGATORIOS if c not in pt]
+                if faltantes:
+                    pt_cumplida = cumplimentar_pending_task(pt, endpoint_path)
+                    store = PendingTasksStore(workspace_dir)
+                    existentes = {
+                        t.get("task_id")
+                        for t in store.leer().get("tasks", [])
+                        if isinstance(t, dict)
+                    }
+                    if pt_cumplida.get("task_id") in existentes:
+                        store.actualizar(pt_cumplida["task_id"], pt_cumplida)
+                    else:
+                        store.alta(pt_cumplida)
+                    log.info(
+                        "v7.9 F4 (BC-07.2): pT %s cumplimentada por %s y "
+                        "persistida (faltaban %s).",
+                        pt_cumplida.get("task_id"), endpoint_path, faltantes,
+                    )
+                    bloque_id = (
+                        bloque_id
+                        or (pt_cumplida.get("datos_entrada") or {}).get("bloque_id")
+                        or ""
+                    )
+
+            # Entrada del artefacto: texto explícito o artefactos previos
+            # del canal de bloques (bloque_*.md para resumen;
+            # _responses/{id}_resumen.txt para extract).
+            entrada = str(body.get("entrada") or "")
+            if not entrada and tipo == "resumen_bloque" and bloque_id:
+                p_bloque = Path(workspace_dir) / f"{bloque_id}.md"
+                if p_bloque.exists():
+                    entrada = p_bloque.read_text(encoding="utf-8", errors="ignore")
+            if not entrada and tipo == "extract_bloque" and bloque_id:
+                p_res = (
+                    Path(workspace_dir) / RESPONSES_DIRNAME / f"{bloque_id}_resumen.txt"
+                )
+                if p_res.exists():
+                    entrada = p_res.read_text(encoding="utf-8", errors="ignore")
+            if not entrada:
+                return {
+                    "success": False,
+                    "endpoint": endpoint_path,
+                    "error": (
+                        "sin entrada: falta 'entrada' o 'bloque_id' con el "
+                        "artefacto previo del canal de bloques"
+                    ),
+                }
+
+            # (i) Composición del prompt (con feedback del Crítico si hay).
+            prompt = PROMPTS_BLOQUES[endpoint_path](entrada, feedback)
+
+            # (ii) ÚNICA puerta LLM: cascada N0→N1→N2→N3 (BC-03.1).
+            from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+            cascada = CascadaAccesoLLM(workspace_dir=workspace_dir)
+            ok_cascada, texto = cascada.procesar_tarea_generacion(
+                prompt=prompt,
+                contexto={
+                    "workspace_dir": str(workspace_dir),
+                    "bloque_id": bloque_id,
+                    "endpoint": endpoint_path,
+                },
+                tipo_validador=tipo,
+            )
+            if not ok_cascada or not (texto or "").strip():
+                # I-3: fallo del LLM → NO se fabrica contenido.
+                return {
+                    "success": False,
+                    "endpoint": endpoint_path,
+                    "error": f"cascada no completó {tipo} (ok={ok_cascada})",
+                }
+
+            # (iii) Pre-filtro estático barato (BC-08.1; ANTES del crítico).
+            ok_pf, motivo_pf = PREFILTROS_BLOQUES[endpoint_path](
+                texto, catalogo["baremo"],
+            )
+
+            # (iv) Compatibilidad física del canal de bloques (BC-05.3):
+            # sólo se escriben artefactos del contenido que pasa el
+            # pre-filtro (un rechazo no contamina el bloque).
+            escritos = self._escribir_artefactos_bloque(
+                workspace_dir, tipo, bloque_id, texto, ok_pf,
+            )
+
+            return {
+                "success": True,
+                "endpoint": endpoint_path,
+                "tipo": tipo,
+                "bloque_id": bloque_id,
+                "contenido": texto,
+                "prefiltro_ok": bool(ok_pf),
+                "prefiltro_motivo": motivo_pf,
+                "artefactos": escritos,
+                "resuelta_por": getattr(cascada, "resuelta_por", "") or "",
+            }
+        except Exception as e:
+            log.exception("v7.9 F4: %s falló", endpoint_path)
+            return {"success": False, "endpoint": endpoint_path, "error": str(e)}
+
+    def _escribir_artefactos_bloque(
+        self,
+        workspace_dir: str,
+        tipo: str,
+        bloque_id: str,
+        texto: str,
+        prefiltro_ok: bool,
+    ) -> list:
+        """v7.9 F4 (iv/BC-05.3): escribe el resultado donde el flujo de
+        bloques lo espera (compat con ``CicloW3._bloque_esta_completo``).
+
+        - ``resumen_bloque``: ``RESUMEN: <texto>`` al inicio del
+          ``bloque_NN.md`` (reemplazando el previo si existía) +
+          ``_responses/bloque_NN_resumen.txt``.
+        - ``extract_bloque``: ``_responses/bloque_NN_{nombre,decisiones,temas}.txt``.
+
+        Sólo escribe si ``prefiltro_ok`` (un rechazo no contamina el
+        bloque). Devuelve la lista de rutas escritas (relativas).
+        """
+        escritos: list = []
+        if not prefiltro_ok or not bloque_id:
+            return escritos
+        ws = Path(workspace_dir)
+        resp_dir = ws / RESPONSES_DIRNAME
+        resp_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            if tipo == "resumen_bloque":
+                (resp_dir / f"{bloque_id}_resumen.txt").write_text(
+                    texto, encoding="utf-8", newline="\n",
+                )
+                escritos.append(f"{RESPONSES_DIRNAME}/{bloque_id}_resumen.txt")
+                p_bloque = ws / f"{bloque_id}.md"
+                if p_bloque.exists():
+                    original = p_bloque.read_text(encoding="utf-8", errors="ignore")
+                    cuerpo = original
+                    if cuerpo.startswith("RESUMEN:"):
+                        # Reemplazar el RESUMEN previo (idempotente).
+                        partes = cuerpo.split("\n---\n", 1)
+                        cuerpo = partes[1].lstrip("\n") if len(partes) > 1 else ""
+                    p_bloque.write_text(
+                        f"RESUMEN: {texto}\n\n---\n\n{cuerpo}",
+                        encoding="utf-8", newline="\n",
+                    )
+                    escritos.append(f"{bloque_id}.md")
+            elif tipo == "extract_bloque":
+                parseado = _parsear_json_tolerante(texto) or {}
+                nombre = str(parseado.get("nombre", "") or "")
+                decisiones = parseado.get("decisiones", []) or []
+                temas = parseado.get("temas", []) or []
+                (resp_dir / f"{bloque_id}_nombre.txt").write_text(
+                    nombre, encoding="utf-8", newline="\n",
+                )
+                (resp_dir / f"{bloque_id}_decisiones.txt").write_text(
+                    "\n".join(str(d) for d in decisiones), encoding="utf-8",
+                    newline="\n",
+                )
+                (resp_dir / f"{bloque_id}_temas.txt").write_text(
+                    "\n".join(str(t) for t in temas), encoding="utf-8",
+                    newline="\n",
+                )
+                escritos += [
+                    f"{RESPONSES_DIRNAME}/{bloque_id}_nombre.txt",
+                    f"{RESPONSES_DIRNAME}/{bloque_id}_decisiones.txt",
+                    f"{RESPONSES_DIRNAME}/{bloque_id}_temas.txt",
+                ]
+        except Exception as e:
+            log.warning("v7.9 F4: no se pudieron escribir artefactos: %s", e)
+        return escritos
 
     def _read_pending_tasks(self) -> dict:
         """Lee _pending_tasks.json del workspace."""

@@ -33,6 +33,9 @@ from contexto_zai.platforms.interfaces import PlatformLLM  # noqa: F401
 
 from contexto_zai.pipeline_auditoria import AuditorWorkspace
 
+# v7.9 R1 (C-11/BC-11.1): tienda única de pending_tasks.
+from contexto_zai.pending_tasks import PendingTasksStore
+
 logger = logging.getLogger(__name__)
 
 
@@ -411,19 +414,12 @@ class SubprocesoArchivos:
 
             if nuevas_pending:
                 # Aún hay pending_tasks de Nivel 3 → seguir esperando al agente.
-                import json as _json_f6b
-                pending_path = ws / "_pending_tasks.json"
+                # v7.9 R1 (C-11/BC-11.1): delegada en el módulo único pending_tasks.py
+                # (alta_compat normaliza pT legacy a v2.0; idempotente por task_id).
                 try:
-                    pending_data = {
-                        "tasks": [
-                            t.model_dump() if hasattr(t, 'model_dump') else t
-                            for t in nuevas_pending
-                        ]
-                    }
-                    pending_path.write_text(
-                        _json_f6b.dumps(pending_data, indent=2, ensure_ascii=False, default=str),
-                        encoding="utf-8",
-                    )
+                    _store_f6 = PendingTasksStore(ws)
+                    for _pt in nuevas_pending:
+                        _store_f6.alta_compat(_pt)
                 except Exception as e:
                     logger.warning("v6.19 F6: escribir _pending_tasks.json falló: %s", e)
 
@@ -527,6 +523,22 @@ class SubprocesoArchivos:
         )
 
         # Limpiar _pending_tasks.json (ya no hay pendientes).
+        # v7.9 R1 (C-11/BC-11.1): delegada en el módulo único pending_tasks.py.
+        # El store no expone limpieza de saco: se usa leer()/orden_resolucion()
+        # para decidir si quedan pT despachables; el reinicio del fichero a
+        # saco vacío se mantiene directo porque es un borrado de ciclo
+        # terminado (status=done, fin del pipeline), no una escritura de pT.
+        store = PendingTasksStore(ws)
+        try:
+            _residuales = store.orden_resolucion()
+            if _residuales:
+                logger.warning(
+                    "v7.9 R1: fin de ciclo con %d pT despachables residuales "
+                    "en el saco; se reinicia (comportamiento legacy).",
+                    len(_residuales),
+                )
+        except Exception:
+            pass
         pending_path = ws / "_pending_tasks.json"
         try:
             pending_path.write_text(
@@ -984,7 +996,6 @@ class SubprocesoArchivos:
         ``datos_entrada``, ``intentos``. La pending_task se persiste en
         ``_pending_tasks.json`` para que el bucle D7 la consuma.
         """
-        import json as _json_d9
         import uuid as _uuid_d9
         ws = Path(workspace_dir)
         task_id = f"archivo_recuperacion_03_{_uuid_d9.uuid4().hex[:8]}"
@@ -1004,20 +1015,16 @@ class SubprocesoArchivos:
             "intentos": 0,
         }
         # Persistir en _pending_tasks.json (formato compatible con el D7).
-        pending_path = ws / "_pending_tasks.json"
+        # v7.9 R1 (C-11/BC-11.1): delegada en el módulo único pending_tasks.py
+        # (alta_compat = contrato del bundle D9 v7.5 F3, normaliza a v2.0).
         try:
-            existing = {"tasks": []}
-            if pending_path.exists():
-                existing = _json_d9.loads(pending_path.read_text(encoding="utf-8"))
-            existing.setdefault("tasks", []).append(bundle)
-            pending_path.write_text(
-                _json_d9.dumps(existing, indent=2, ensure_ascii=False, default=str),
-                encoding="utf-8",
-            )
-            logger.info(
-                "v7.5.2 F1 (D4): pending_task emitida task_id=%s motivo_fallo=%s",
-                task_id, motivo_fallo,
-            )
+            _store_d9 = PendingTasksStore(ws)
+            persistida = _store_d9.alta_compat(bundle)
+            if persistida is not None:
+                logger.info(
+                    "v7.5.2 F1 (D4): pending_task emitida task_id=%s motivo_fallo=%s",
+                    task_id, motivo_fallo,
+                )
         except Exception as e:
             logger.warning(
                 "v7.5.2 F1 (D4): no se pudo persistir pending_task %s: %s",

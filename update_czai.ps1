@@ -1,4 +1,4 @@
-# plantilla_script_entrega_proyecto.ps1 -- plantilla v1.1 (estrategia Z.ai v1.5.4)
+﻿# plantilla_script_entrega_proyecto.ps1 -- plantilla v1.1 (estrategia Z.ai v1.5.4)
 # Ubicacion: estrategia/plantillas/plantilla_script_entrega_proyecto.ps1 (PLANTILLA)
 # Destino instanciado en cada proyecto (NH15): <RAIZ_DEL_REPO_DEL_PROYECTO>/update_entrega.ps1
 #
@@ -69,7 +69,7 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.8"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "7.9"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
@@ -136,7 +136,16 @@ $SentenciasPrueba = @(
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'bloque_01.md' in src and 'SOLO el RESUMEN del bloque_01' in src; print('OK v7.8 Task 6a: G0.B solo bloque_01')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'Ver [03_objetivo_proyecto.md]' in src; print('OK v7.8 Task 6c: G0.A referencia a 03')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'fallback determinista' in src; print('OK v7.8 Task 6d: G0.B fallback')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert '## G0.A' in src and '## G0.B' in src and '## G1' in src and '## G0.C' in src; print('OK v7.8 Task 6e: validadores corregidos')`""
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert '## G0.A' in src and '## G0.B' in src and '## G1' in src and '## G0.C' in src; print('OK v7.8 Task 6e: validadores corregidos')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_cascada.py').read_text(encoding='utf-8'); assert '_nivel0' in src and 'resuelta_por' in src and 'N3_agente' in src; assert 'z-ai-config' not in src; print('OK v7.9 BC-01/BC-02: N0 + cadena + agnosticismo')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('config.py').read_text(encoding='utf-8'); assert 'CZAI_PLUGIN_MB_URL' in src and 'CZAI_PLUGIN_LEVELS' in src; print('OK v7.9 BC-02: plugins por env')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pending_tasks.py').read_text(encoding='utf-8'); assert 'CAMPOS_OBLIGATORIOS' in src and 'os.replace' in src and 'threading.Lock' in src; print('OK v7.9 BC-10/BC-11: pT v2.0 modulo unico atomico')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert 'baremo_aplicado' in src and 'porque_rechazada' in src and 'alta_compat' in src; print('OK v7.9 BC-07/BC-08: orquestador + critico central')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_auditoria.py').read_text(encoding='utf-8'); assert 'alta_compat' in src; print('OK v7.9 R1: escritora auditoria delegada')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'alta_compat' in src; print('OK v7.9 R1: escritora archivos delegada')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/worker-cascade/index.ts').read_text(encoding='utf-8'); assert '/generate' in src; assert 'PROMPT_RESUMEN' not in src and '_pending_blocks' not in src; print('OK v7.9 BC-04: worker ejecutor mecanico')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'generar-resumen-bloque' in src and 'generar-extract-bloque' in src; print('OK v7.9 BC-05: endpoints de bloques')`"",
+    "cd /d $RutaLocalProyecto && python -I scripts/verify_v79.py"
 )
 $TestsE2E = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",

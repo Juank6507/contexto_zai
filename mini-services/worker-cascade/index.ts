@@ -1,31 +1,37 @@
 // contexto_zai/mini-services/worker-cascade/index.ts
-// Worker Bun persistente (v7.0) — Cascada W1 (resumen) → W2 fusionado (extracción JSON).
+// Worker Bun persistente (v7.9) — EJECUTOR MECÁNICO N1 de la cascada (spec v7.9 §3.4).
 //
-// v7.0 F3: abstracción de plataforma. LLMProvider interface abstrae el acceso al LLM.
-// Implementación concreta ZaiLLMProvider usa el proxy APA interno del sandbox (igual que
-// antes). Cuando MB esté disponible, se añade MBLLMProvider y se inyecta por env var.
+// v7.9 F3 (C-04/BC-04): el worker ya no es especializado en bloques. Es un
+// ejecutor mecánico: prompt YA compuesto entra (POST /generate en el health
+// server 8090) → texto sale. Sin composición ni validación en el worker.
+// Los prompts de tarea migraron a los endpoints de bloques del daemon
+// (F4/I-b); el canal propio fue retirado (el único canal del worker es la
+// interfaz HTTP).
 //
-// QUÉ SOLUCIONA: en v6.0, cada bloque consumía 4 llamadas LLM (W1 + W2 + W3 + W4) y saturaba el
-// rate limit del proxy APA (~20 llamadas) antes de procesar los 14 bloques del workspace.
-// CÓMO LO HACE: aplica 4 optimizaciones complementarias sobre el Worker Bun de v6.0:
-//   #1 — Fusiona W2+W3+W4 en una sola llamada JSON {nombre, decisiones[], temas[]} (4→2 llamadas).
+// Infraestructura interna INTACTA (factor 6, spec §8.7):
 //   #2 — callLLM() con backoff exponencial [2,4,8,16,32,64]s y respeto del header Retry-After.
-//   #3 — Cache por SHA256(model+sysPrompt+userPrompt) en _responses/cache/: re-ejecución = 0 llamadas.
-//   #5 — Modelo dual: W1=glm-4-plus (calidad, 50KB contexto), W2=glm-4-flash (extracción simple).
-// RESULTADO: 14/14 bloques procesados en ~13s (vs 6/14 fallidos en v6.0), 13 llamadas LLM (vs 56).
+//   #3 — Cache por SHA256(model+sysPrompt+userPrompt) (lógica intacta; la
+//        carpeta pasa a _llm_cache/ al retirarse el canal de bloques).
+//   #5 — Modelo dual por env vars CZAI_MODEL_HEAVY/CZAI_MODEL_LIGHT.
+//   LLMProvider + factory por env var (v7.0 F3) — transporte configurable
+//        por plugin (MB si está, proxy APA si no).
+//   Cola secuencial con ritmo anti-429 (delay configurable CZAI_GENERATE_DELAY_MS,
+//        default 5000ms) para las llamadas del ejecutor.
 //
 // Modos de uso:
-//   bun run index.ts              → procesa _pending_blocks.json (modo normal).
-//   bun run index.ts --self-test  → valida las 4 soluciones sin proxy APA (con mock fetch).
-//   bun run index.ts --help       → muestra ayuda.
+//   bun run index.ts                    → ejecutor mecánico: health server 8090 (GET /health + POST /generate).
+//   bun run cli.ts generate "prompt"    → cliente: POST /generate → texto (ver cli.ts).
 //
-// Puerto: 8090 (health check HTTP en /health).
+// Puerto: 8090 (health check HTTP en /health + POST /generate).
 // Env vars:
 //   CZAI_WORKSPACE_DIR         — directorio del workspace (default /home/z/my-project/contexto_recuperacion).
-//   CZAI_LLM_PROVIDER          — "zai" (default) o "mb" (futuro v7.1).
-//   CZAI_PROXY_URL             — URL del proxy APA Zai (default http://localhost:3000/api/zai-proxy/v1/chat/completions).
+//   CZAI_LLM_PROVIDER          — transporte del ejecutor (default "zai"; "mb" cuando MB esté disponible).
+//   CZAI_PROXY_URL             — URL del transporte (default http://localhost:3000/api/zai-proxy/v1/chat/completions).
 //   CZAI_MODEL_HEAVY           — modelo heavy (default glm-4-plus).
 //   CZAI_MODEL_LIGHT           — modelo light (default glm-4-flash).
+//   CZAI_CACHE_DIR             — carpeta de cache de respuestas (default _llm_cache dentro del workspace).
+//   CZAI_GENERATE_DELAY_MS     — ritmo anti-429 de la cola secuencial (default 5000).
+//   CZAI_PING_ATTEMPTS / CZAI_PING_INTERVAL_MS — ping de arranque al transporte (6 × 20000ms).
 // Cuando MB esté disponible, MBLLMProvider leerá sus propias env vars (CZAI_MB_URL, etc.).
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
@@ -141,12 +147,14 @@ function createLLMProvider(): LLMProvider {
 const LLM = createLLMProvider();
 
 // ── Configuración ──────────────────────────────────────────────
+//
+// v7.9 F3: canal propio de bloques retirado (C-04.k2/BC-04.2) — el worker
+// ya no lee/escribe el canal de bloques ni la carpeta de respuestas
+// asociada. La cache de respuestas (#3, lógica intacta) vive ahora en
+// _llm_cache/ dentro del workspace (carpeta configurable, NH21).
 
 const WORKSPACE_DIR = process.env.CZAI_WORKSPACE_DIR || "/home/z/my-project/contexto_recuperacion";
-const PENDING_BLOCKS_FILE = join(WORKSPACE_DIR, "_pending_blocks.json");
-const RESPONSES_DIR = join(WORKSPACE_DIR, "_responses");
-const CACHE_DIR = join(RESPONSES_DIR, "cache");
-const PROCESSED_BLOCKS_FILE = join(WORKSPACE_DIR, "_processed_blocks.json");
+const CACHE_DIR = process.env.CZAI_CACHE_DIR || join(WORKSPACE_DIR, "_llm_cache");
 
 const PORT = 8090;
 
@@ -171,12 +179,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 // ── Tipos ──────────────────────────────────────────────────────
-
-interface PendingBlock {
-  block_id: string;
-  filename: string;
-  path: string;
-}
+//
+// v7.9 F3: sin tipos del canal de bloques (PendingBlock retirado junto al
+// canal propio). El ejecutor mecánico solo manipula prompts compuestos.
 
 // ── Cache (#3) ─────────────────────────────────────────────────
 
@@ -278,230 +283,111 @@ async function callLLM(
 
 let lastRetryAfterMs: number | null = null;
 
-// ── Prompts ─────────────────────────────────────────────────────
+// ── Ejecutor mecánico: POST /generate (v7.9 F3) ────────────────
+//
+// Interfaz de ejecutor (C-04.k3/BC-04.3): prompt YA compuesto entra,
+// texto sale. Sin composición, sin validación, sin baremos en el worker.
+// El transporte es el LLMProvider configurable por env var (factory
+// v7.0 F3, INTACTA — BC-04.4). La cola secuencial con ritmo anti-429
+// (delay configurable, default 5000ms) espacia las llamadas para no
+// saturar el servicio (informe de conciliación §3.1).
 
-const SYSTEM_PROMPT_HEAVY = "Eres un subagente del sistema de recuperación de contexto contexto_zai. Generas resúmenes en un formato RÍGIDO de 4 oraciones y entre 600 y 900 caracteres. No usas secciones, ni listas, ni negritas, ni ALL CAPS. Respondes con un solo párrafo de texto natural separado por puntos y seguido.";
+const GENERATE_DELAY_MS = parseInt(
+  process.env.CZAI_GENERATE_DELAY_MS || "5000",
+  10
+);
 
-const SYSTEM_PROMPT_LIGHT = "Eres un subagente del sistema de recuperación de contexto contexto_zai. Extraes información estructurada de un resumen. Respondes SIEMPRE en JSON válido, sin texto adicional.";
+let ultimaGeneracionMs = 0;
 
-// v6.3 F5: Prompt riguroso con formato rígido para garantizar resúmenes similares.
-// QUÉ SOLUCIONA: en v6.1 el prompt era laxo ("máximo 1000 chars"), lo que producía
-// 5 formatos distintos de RESUMEN y 79% superaba los 1500 chars.
-// CÓMO LO HACE: impone longitud EXACTA 600-900 chars, 4 oraciones con estructura
-// fija (tema/decisiones/temas/actividad), prohibiciones explícitas y un ejemplo.
-const PROMPT_RESUMEN = (bloqueContent: string) => `Lee el siguiente bloque de intercambios entre un Director y un agente.
-
-Genera un resumen del bloque con estas reglas RÍGIDAS:
-
-FORMATO OBLIGATORIO:
-- Un solo párrafo de texto natural (sin secciones, sin listas, sin numeración).
-- Longitud EXACTA entre 600 y 900 caracteres.
-- Exactamente 4 oraciones, separadas por punto y seguido.
-- Sin negritas, sin ALL CAPS, sin emojis.
-- Sin "Decisiones destacadas:", sin "Tema central:", sin etiquetas.
-
-ESTRUCTURA DE LAS 4 ORACIONES:
-1. Tema central (qué se discutió en el bloque).
-2. Decisiones principales tomadas (si no hay, decir "sin decisiones formales").
-3. Temas específicos mencionados (2-3 keywords máximo).
-4. Tipo de actividad (debugging/diseño/implementación/discusión).
-
-EJEMPLO de resumen bien formado:
-"Implementación del milestone H2 del plan v4.0 con intervención quirúrgica del EstadoGenerator para reducir el estado actual de 8 a 5 secciones. Se decidió eliminar D2 y D3 del ensamblado pero conservándolos en código, inyectar SubagentLauncher opcional con fallback regex, y añadir 12 auto-tests nuevos. Los temas principales fueron estado_generator, truncado inteligente y subagentes clasificación. La actividad predominante fue implementación con validación de tests reales."
-
-PROHIBICIONES:
-- No uses "Decisiones destacadas:" ni "Tema central:" ni etiquetas similares.
-- No hagas listas con guiones ni numeración.
-- No superes los 900 caracteres ni bajes de 600.
-- No incluyas código ni rutas de archivos.
-
-Bloque:
-${bloqueContent}
-
-Resumen:`;
-
-// #1 — Prompt fusionado: W2+W3+W4 en una sola llamada JSON
-const PROMPT_EXTRACT_ALL = (resumen: string) => `Basándote en este resumen de un bloque de chat, extrae TRES piezas de información. Devuelve EXCLUSIVAMENTE un JSON válido con esta forma exacta:
-
-{
-  "nombre": "<snake_case, máximo 5 palabras, captura el tema central>",
-  "decisiones": ["DECISION: ... | ALCANCE: ...", "DECISION: ... | ALCANCE: ..."],
-  "temas": ["tema_uno", "tema_dos", "tema_tres"]
+async function respetarRitmoCola(): Promise<void> {
+  const ahora = Date.now();
+  const transcurrido = ahora - ultimaGeneracionMs;
+  if (ultimaGeneracionMs > 0 && transcurrido < GENERATE_DELAY_MS) {
+    await sleep(GENERATE_DELAY_MS - transcurrido);
+  }
+  ultimaGeneracionMs = Date.now();
 }
 
-Reglas:
-- "nombre": snake_case, máximo 5 palabras.
-- "decisiones": lista (puede ser vacía si no hay decisiones explícitas). Cada item con formato "DECISION: ... | ALCANCE: ...".
-- "temas": lista de máximo 5 temas en snake_case.
-
-Resumen:
-${resumen}
-
-JSON:`;
-
-// ── Workers ────────────────────────────────────────────────────
-
-async function worker1_resumen(block: PendingBlock): Promise<string> {
-  const blockPath = block.path;
-  if (!existsSync(blockPath)) {
-    throw new Error(`Bloque no existe: ${blockPath}`);
-  }
-
-  const blockContent = readFileSync(blockPath, "utf-8");
-
-  // Verificar si ya tiene RESUMEN: al inicio (idempotente)
-  if (blockContent.startsWith("RESUMEN:")) {
-    const resumenMatch = blockContent.match(/^RESUMEN:\s*(.+?)(?=\n---|\n##|\n#|\Z)/s);
-    if (resumenMatch) {
-      log(`  [W1] ${block.block_id}: resumen ya existe, saltando`);
-      return resumenMatch[1].trim();
-    }
-  }
-
-  // Truncar si es muy grande
-  const maxChars = 50000;
-  const content = blockContent.length > maxChars
-    ? blockContent.slice(0, maxChars) + "\n...(contenido truncado)..."
-    : blockContent;
-
-  // #5 — Modelo pesado para W1
-  const resumen = await callLLM(MODEL_HEAVY, SYSTEM_PROMPT_HEAVY, PROMPT_RESUMEN(content), {
+/**
+ * Ejecuta un prompt ya compuesto y devuelve el texto generado.
+ * v7.9 F3: entrada del ejecutor mecánico N1 — sin composición ni
+ * validación (eso es del W3 y de los endpoints del daemon).
+ */
+async function handleGenerate(
+  prompt: string,
+  opts: { model?: string; fetchImpl?: typeof fetch } = {}
+): Promise<string> {
+  const model = opts.model || MODEL_HEAVY;
+  await respetarRitmoCola();
+  // systemPrompt vacío: el prompt llega YA compuesto (sin composición en
+  // el worker). La cache (#3) y el backoff (#2) se aplican igual.
+  const texto = await callLLM(model, "", prompt, {
     cacheable: true,
-    tag: `W1 ${block.block_id}`,
+    tag: "generate",
+    fetchImpl: opts.fetchImpl,
   });
-
-  // Escribir resumen al inicio del bloque
-  const newContent = `RESUMEN: ${resumen}\n\n---\n\n${blockContent}`;
-  writeFileSync(blockPath, newContent, "utf-8");
-
-  // Guardar resumen en _responses para W2-fusionado
-  if (!existsSync(RESPONSES_DIR)) mkdirSync(RESPONSES_DIR, { recursive: true });
-  writeFileSync(join(RESPONSES_DIR, `${block.block_id}_resumen.txt`), resumen, "utf-8");
-
-  log(`  [W1] ${block.block_id}: resumen generado (${resumen.length} chars) modelo=${MODEL_HEAVY}`);
-  return resumen;
+  return texto;
 }
 
-// #1 — Worker 2 fusionado: nombre + decisiones + temas en una sola llamada
-async function worker2_extract_all(block: PendingBlock, resumen: string): Promise<void> {
-  // #5 — Modelo liviano para W2-fusionado
-  const raw = await callLLM(MODEL_LIGHT, SYSTEM_PROMPT_LIGHT, PROMPT_EXTRACT_ALL(resumen), {
-    cacheable: true,
-    tag: `W2 ${block.block_id}`,
-  });
-
-  // Parsear JSON (tolerante a markdown fences)
-  let parsed: { nombre?: string; decisiones?: string[]; temas?: string[] };
-  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    // Si falla el parseo, guardar el raw como fallback y loggear
-    log(`  [W2] ${block.block_id}: WARN - JSON parse failed, guardando raw`);
-    writeFileSync(join(RESPONSES_DIR, `${block.block_id}_extract_raw.txt`), raw, "utf-8");
-    parsed = {};
-  }
-
-  const nombre = (parsed.nombre || "bloque_sin_nombre").trim();
-  const decisiones = Array.isArray(parsed.decisiones) ? parsed.decisiones : [];
-  const temas = Array.isArray(parsed.temas) ? parsed.temas : [];
-
-  writeFileSync(join(RESPONSES_DIR, `${block.block_id}_nombre.txt`), nombre, "utf-8");
-  writeFileSync(join(RESPONSES_DIR, `${block.block_id}_decisiones.txt`), decisiones.join("\n"), "utf-8");
-  writeFileSync(join(RESPONSES_DIR, `${block.block_id}_temas.txt`), temas.join("\n"), "utf-8");
-
-  log(`  [W2] ${block.block_id}: nombre='${nombre}' · ${decisiones.length} decisiones · ${temas.length} temas · modelo=${MODEL_LIGHT}`);
-}
-
-// ── Procesar un bloque completo ─────────────────────────────────
-
-async function processBlock(block: PendingBlock): Promise<void> {
-  const t0 = Date.now();
-  log(`Procesando bloque ${block.block_id}...`);
-
-  try {
-    // Worker 1: genera resumen (cuello de botella, ~10s)
-    const resumen = await worker1_resumen(block);
-
-    // #1 — Worker 2 fusionado (en vez de W2+W3+W4 en paralelo)
-    await worker2_extract_all(block, resumen);
-
-    // Marcar como completado
-    markBlockProcessed(block, "completed");
-    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-    log(`  ${block.block_id} completado en ${elapsed}s`);
-  } catch (e: any) {
-    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-    log(`  ${block.block_id} FALLÓ tras ${elapsed}s: ${e?.message || e}`);
-    markBlockProcessed(block, "failed", e?.message || String(e));
-  }
-}
-
-// ── Gestión de estado ──────────────────────────────────────────
-
-function markBlockProcessed(block: PendingBlock, status: string, error?: string): void {
-  let processed: any[] = [];
-  if (existsSync(PROCESSED_BLOCKS_FILE)) {
-    try {
-      processed = JSON.parse(readFileSync(PROCESSED_BLOCKS_FILE, "utf-8")).blocks || [];
-    } catch {
-      processed = [];
-    }
-  }
-  processed.push({
-    block_id: block.block_id,
-    status,
-    processed_at: new Date().toISOString(),
-    error: error || null,
-  });
-  writeFileSync(PROCESSED_BLOCKS_FILE, JSON.stringify({ blocks: processed }, null, 2), "utf-8");
-}
-
-function isBlockProcessed(blockId: string): boolean {
-  if (!existsSync(PROCESSED_BLOCKS_FILE)) return false;
-  try {
-    const processed = JSON.parse(readFileSync(PROCESSED_BLOCKS_FILE, "utf-8")).blocks || [];
-    return processed.some((b: any) => b.block_id === blockId && b.status === "completed");
-  } catch {
-    return false;
-  }
-}
-
-// ── Lectura de bloques pendientes ───────────────────────────────
-
-function readPendingBlocks(): PendingBlock[] {
-  if (!existsSync(PENDING_BLOCKS_FILE)) return [];
-  try {
-    const data = JSON.parse(readFileSync(PENDING_BLOCKS_FILE, "utf-8"));
-    return data.blocks || [];
-  } catch (e) {
-    log(`ERROR leyendo ${PENDING_BLOCKS_FILE}: ${e}`);
-    return [];
-  }
-}
-
-// ── Health check HTTP ───────────────────────────────────────────
+// ── Health check HTTP + ejecutor mecánico (v7.9 F3) ────────────────
+//
+// v7.9 F3 (C-04.k1/C-04.k2/BC-04.1/BC-04.2): las funciones de tareas de
+// bloques (worker1_resumen, worker2_extract_all, processBlock,
+// markBlockProcessed, isBlockProcessed, readPendingBlocks) fueron
+// RETIRADAS junto a su canal propio — sus prompts migran a los endpoints
+// del daemon (/generar-resumen-bloque, /generar-extract-bloque, F4/I-b).
+// El worker solo ejecuta prompts compuestos vía POST /generate.
 
 async function startHealthServer(): Promise<void> {
   const server = Bun.serve({
     port: PORT,
-    fetch(req: Request): Response {
+    async fetch(req: Request): Promise<Response> {
       const url = new URL(req.url);
       if (url.pathname === "/health" || url.pathname === "/") {
         return new Response(
           JSON.stringify({
             status: "ok",
-            version: "v6.1",
+            version: "v7.9",
+            rol: "ejecutor_mecanico_n1",
+            generate: "POST /generate {prompt} -> {text}",
             models: { heavy: MODEL_HEAVY, light: MODEL_LIGHT },
             workspace: WORKSPACE_DIR,
           }),
           { headers: { "Content-Type": "application/json" } }
         );
       }
+      // v7.9 F3 (C-04.k3/BC-04.3): interfaz de ejecutor — prompt compuesto
+      // entra, texto sale. Sin composición ni validación en el worker.
+      if (url.pathname === "/generate" && req.method === "POST") {
+        try {
+          const body = (await req.json()) as { prompt?: string; model?: string };
+          const prompt = (body.prompt || "").trim();
+          if (!prompt) {
+            return new Response(
+              JSON.stringify({ error: "Campo 'prompt' vacío o ausente" }),
+              { status: 400, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          const texto = await handleGenerate(prompt, { model: body.model });
+          return new Response(
+            JSON.stringify({
+              text: texto,
+              model: body.model || MODEL_HEAVY,
+            }),
+            { headers: { "Content-Type": "application/json" } }
+          );
+        } catch (e: any) {
+          log(`  [generate] error: ${e?.message || e}`);
+          return new Response(
+            JSON.stringify({ error: String(e?.message || e) }),
+            { status: 502, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
       return new Response("Not Found", { status: 404 });
     },
   });
-  log(`Health check en http://localhost:${PORT}/health`);
+  log(`Health check en http://localhost:${PORT}/health — POST /generate disponible`);
   // Mantener referencia al server para que no sea GC'd
   void server;
 }
@@ -514,70 +400,68 @@ async function startHealthServer(): Promise<void> {
 
 // ── Punto de entrada ────────────────────────────────────────────
 //
-// Si se ejecuta directamente (`bun index.ts` o `bun run cli.ts run`), arranca
-// el modo normal. Si se importa desde tests u otros módulos, NO se ejecuta
-// automáticamente (permite a los tests llamar a `main()` explícitamente).
+// Si se ejecuta directamente (`bun index.ts` o `bun run cli.ts`), arranca
+// el ejecutor mecánico. Si se importa desde tests u otros módulos, NO se
+// ejecuta automáticamente (permite a los tests llamar a `main()`
+// explícitamente).
 
 async function main(): Promise<void> {
-  log("=== Worker Cascade v6.1 (soluciones #1+#2+#3+#5) ===");
+  log("=== Worker Cascade v7.9 — ejecutor mecánico N1 (POST /generate) ===");
   log(`Workspace: ${WORKSPACE_DIR}`);
-  log(`Proxy APA: ${PROXY_URL}`);
+  log(`Transporte: ${PROXY_URL} (provider=${LLM.name()})`);
   log(`Puerto: ${PORT}`);
-  log(`Modelo pesado (W1): ${MODEL_HEAVY}`);
-  log(`Modelo liviano (W2 fusionado): ${MODEL_LIGHT}`);
+  log(`Modelos: heavy=${MODEL_HEAVY} · light=${MODEL_LIGHT}`);
   log(`Cache dir: ${CACHE_DIR}`);
   log(`Backoff delays (ms): ${BACKOFF_DELAYS_MS.join(", ")}`);
+  log(`Cola /generate: delay ${GENERATE_DELAY_MS}ms anti-429`);
 
-  // Health check server
+  // Health check server (GET /health + POST /generate)
   await startHealthServer();
 
-  // Verificar proxy APA
-  try {
-    const testResp = await fetch(PROXY_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL_HEAVY,
-        messages: [{ role: "user", content: "test" }],
-      }),
-    });
-    if (!testResp.ok) {
-      log(`FATAL: Proxy APA no responde (HTTP ${testResp.status})`);
-      process.exit(1);
+  // Ping al transporte con reintentos (infraestructura interna del plan
+  // §1.3/spec §8.7 — evita el suicidio por carrera de credenciales al boot,
+  // fix v6.8.2 F2/S32). Si agota, el ejecutor queda VIVO: las llamadas
+  // /generate reintentarán con el backoff exponencial propio (#2) y la
+  // cascada degenerará a N2 si el transporte sigue caído.
+  const PING_ATTEMPTS = parseInt(process.env.CZAI_PING_ATTEMPTS || "6", 10);
+  const PING_INTERVAL_MS = parseInt(
+    process.env.CZAI_PING_INTERVAL_MS || "20000",
+    10
+  );
+  let pingOk = false;
+  for (let intento = 1; intento <= PING_ATTEMPTS; intento++) {
+    try {
+      const testResp = await fetch(PROXY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: MODEL_HEAVY,
+          messages: [{ role: "user", content: "test" }],
+        }),
+      });
+      if (testResp.ok) {
+        pingOk = true;
+        log("Transporte: OK");
+        break;
+      }
+      log(
+        `Ping transporte intento ${intento}/${PING_ATTEMPTS}: HTTP ${testResp.status}`
+      );
+    } catch (e) {
+      log(`Ping transporte intento ${intento}/${PING_ATTEMPTS}: ${e}`);
     }
-    log("Proxy APA: OK");
-  } catch (e) {
-    log(`FATAL: No se puede conectar al proxy APA: ${e}`);
-    process.exit(1);
+    if (intento < PING_ATTEMPTS) await sleep(PING_INTERVAL_MS);
+  }
+  if (!pingOk) {
+    log(
+      `WARN: transporte no responde tras ${PING_ATTEMPTS} intentos — el ejecutor queda vivo; ` +
+        "las llamadas reintentarán con backoff y la cascada degenerará a N2 si el transporte sigue caído."
+    );
   }
 
-  // Procesar bloques
-  const blocks = readPendingBlocks();
-  if (blocks.length === 0) {
-    log("No hay bloques pendientes. Saliendo.");
-    return;
-  }
-
-  // Filtrar los ya procesados
-  const pendientes = blocks.filter((b) => !isBlockProcessed(b.block_id));
-  log(`Bloques pendientes: ${pendientes.length} de ${blocks.length} totales`);
-
-  // Pipeline secuencial: W1 (cuello de botella) → W2-fusionado
-  // Ya no hay paralelismo entre bloques porque cada llamada consume cuota compartida.
-  // Con #1 reducimos a 2 llamadas/bloque, con #2 aguantamos 429, con #3 evitamos repetrición.
-  for (const block of pendientes) {
-    await processBlock(block);
-  }
-
-  log("=== Todos los bloques procesados ===");
-
-  // Mostrar resumen
-  if (existsSync(PROCESSED_BLOCKS_FILE)) {
-    const processed = JSON.parse(readFileSync(PROCESSED_BLOCKS_FILE, "utf-8")).blocks || [];
-    const completed = processed.filter((b: any) => b.status === "completed").length;
-    const failed = processed.filter((b: any) => b.status === "failed").length;
-    log(`Resumen: ${completed} completados, ${failed} fallidos`);
-  }
+  // El ejecutor mecánico queda VIVO sirviendo /generate (el flujo de
+  // bloques propio del worker v6.x fue retirado en F3 — sin canal propio).
+  log("Ejecutor mecánico listo: POST /generate {prompt} -> {text}.");
 }
 
 // Ejecutar `main()` solo si este archivo es el entrypoint directo.
@@ -590,23 +474,21 @@ if (import.meta.main) {
 }
 
 // Exportaciones para tests E2E y CLI wrapper.
+// v7.9 F3: bloque de exports limpiado — sin canal de bloques ni prompts de
+// tarea (retirados con el canal propio; migran a los endpoints del daemon
+// en F4/I-b).
 export {
-  // Funciones principales
+  // Funciones principales (ejecutor mecánico)
   main,
   callLLM,
   callLLMRaw,
-  worker1_resumen,
-  worker2_extract_all,
-  processBlock,
+  handleGenerate,
+  startHealthServer,
   // Helpers de cache (#3)
   hashContent,
   cachePath,
   readCache,
   writeCache,
-  // Helpers de estado
-  readPendingBlocks,
-  isBlockProcessed,
-  markBlockProcessed,
   // Constantes configurables
   MODEL_HEAVY,
   MODEL_LIGHT,
@@ -615,17 +497,8 @@ export {
   PROXY_URL,
   PORT,
   WORKSPACE_DIR,
-  PENDING_BLOCKS_FILE,
-  RESPONSES_DIR,
   CACHE_DIR,
-  PROCESSED_BLOCKS_FILE,
-  // Prompts (para tests)
-  SYSTEM_PROMPT_HEAVY,
-  SYSTEM_PROMPT_LIGHT,
-  PROMPT_RESUMEN,
-  PROMPT_EXTRACT_ALL,
-  // Tipos
-  type PendingBlock,
+  GENERATE_DELAY_MS,
   // Logger
   log,
 };

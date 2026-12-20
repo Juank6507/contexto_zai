@@ -6,6 +6,8 @@ Centraliza todos los parámetros del spec de recuperación de contexto.
 
 from __future__ import annotations
 
+import os
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -310,6 +312,84 @@ WORKER_BUN_TIMEOUT = 120  # segundos máximos para que el worker procese todos l
 WORKER_BUN_DIR = str(Path(_resolve_workspace_root()) / "contexto_zai" / "mini-services" / "worker-cascade") \
     if (Path(_resolve_workspace_root()) / "contexto_zai" / "mini-services" / "worker-cascade").exists() \
     else str(Path(__file__).parent / "mini-services" / "worker-cascade")
+
+# -- v7.9 F2: Plugins de plataforma (CZAI_PLUGIN*) — cadena de niveles N0..N3 -
+# NH21: nada de URLs/credenciales/modelos hardcodeados en la ruta de
+# ejecución. El plugin N0 (Model Broker, MB) se configura 100% por entorno
+# según el registro del contrato N0 (``my-project/Download/
+# informe_requisitos_model_broker.md`` §7): mientras CZAI_PLUGIN_MB_URL no
+# esté definida, el plugin se considera NO configurado y la cascada
+# degenera a N1 sin llamar (BC-01.2). Añadir/quitar un plugin = sólo
+# configuración (BC-02.3): la cascada consume este registro como dato, sin
+# acoplarse a ninguna plataforma por nombre (C-02).
+CZAI_PLUGIN_MB_URL = os.environ.get("CZAI_PLUGIN_MB_URL", "")
+CZAI_PLUGIN_MB_API_KEY = os.environ.get("CZAI_PLUGIN_MB_API_KEY", "")
+CZAI_PLUGIN_MB_AUTH_TIPO = os.environ.get("CZAI_PLUGIN_MB_AUTH_TIPO", "bearer")      # bearer | header-custom | none
+CZAI_PLUGIN_MB_AUTH_HEADER = os.environ.get("CZAI_PLUGIN_MB_AUTH_HEADER", "Authorization")
+CZAI_PLUGIN_MB_AUTH_PLANTILLA = os.environ.get("CZAI_PLUGIN_MB_AUTH_PLANTILLA", "Bearer {token}")
+CZAI_PLUGIN_MB_MODEL_HEAVY = os.environ.get("CZAI_PLUGIN_MB_MODEL_HEAVY", "")
+CZAI_PLUGIN_MB_MODEL_LIGHT = os.environ.get("CZAI_PLUGIN_MB_MODEL_LIGHT", "")
+CZAI_PLUGIN_MB_PATH_GENERACION = os.environ.get("CZAI_PLUGIN_MB_PATH_GENERACION", "/v1/chat/completions")
+CZAI_PLUGIN_MB_PATH_HEALTH = os.environ.get("CZAI_PLUGIN_MB_PATH_HEALTH", "/health")
+CZAI_PLUGIN_MB_TIMEOUT_HEALTH_S = float(os.environ.get("CZAI_PLUGIN_MB_TIMEOUT_HEALTH_S", "5"))
+CZAI_PLUGIN_MB_TIMEOUT_MAXIMO_S = float(os.environ.get("CZAI_PLUGIN_MB_TIMEOUT_MAXIMO_S", "120"))
+CZAI_PLUGIN_MB_MAX_TOKENS = int(os.environ.get("CZAI_PLUGIN_MB_MAX_TOKENS", "3000"))
+CZAI_PLUGIN_MB_TEMPERATURE = float(os.environ.get("CZAI_PLUGIN_MB_TEMPERATURE", "0.3"))
+CZAI_PLUGIN_MB_FORMATO = os.environ.get("CZAI_PLUGIN_MB_FORMATO", "openai-compatible")
+
+# Cadena configurable de niveles de la cascada (BC-01.1): lista de niveles
+# con handler por nivel, construida desde configuración (no constantes).
+# Los niveles deshabilitados por configuración se invocan igualmente y
+# degeneran sin llamar (log secuencial sin saltos, I-1).
+CZAI_PLUGIN_LEVELS = tuple(
+    _lvl.strip().upper()
+    for _lvl in os.environ.get("CZAI_PLUGIN_LEVELS", "N0,N1,N2,N3").split(",")
+    if _lvl.strip()
+)
+
+# Registro de plugins de plataforma (contrato N0 §7 — la cascada lo consume
+# como dato). Semillas vigentes de transporte: PlatformLLM v7.0 F2 (N2) y
+# factory por env var v7.0 F3 del worker bun (N1).
+CZAI_PLUGINS = {
+    "model_broker": {
+        "nombre": "model_broker",
+        "nivel": "N0",
+        "enabled": bool(CZAI_PLUGIN_MB_URL),
+        "base_url": CZAI_PLUGIN_MB_URL.rstrip("/") if CZAI_PLUGIN_MB_URL else "",
+        "auth": {
+            "tipo": CZAI_PLUGIN_MB_AUTH_TIPO,
+            "header": CZAI_PLUGIN_MB_AUTH_HEADER,
+            "plantilla": CZAI_PLUGIN_MB_AUTH_PLANTILLA,
+        },
+        "api_key": CZAI_PLUGIN_MB_API_KEY,
+        "modelos": {
+            "heavy": CZAI_PLUGIN_MB_MODEL_HEAVY,
+            "light": CZAI_PLUGIN_MB_MODEL_LIGHT,
+        },
+        "paths": {
+            "completions": CZAI_PLUGIN_MB_PATH_GENERACION,
+            "health": CZAI_PLUGIN_MB_PATH_HEALTH,
+        },
+        "timeouts": {
+            "health_s": CZAI_PLUGIN_MB_TIMEOUT_HEALTH_S,
+            "call_s": CZAI_PLUGIN_MB_TIMEOUT_MAXIMO_S,
+        },
+        "generacion": {
+            "max_tokens": CZAI_PLUGIN_MB_MAX_TOKENS,
+            "temperature": CZAI_PLUGIN_MB_TEMPERATURE,
+        },
+        "formato": CZAI_PLUGIN_MB_FORMATO,
+    },
+}
+
+# Transporte del ejecutor mecánico N1 (worker bun): POST /generate en el
+# health server 8090 (spec v7.9 §3.4). Configurable por entorno (NH21).
+CZAI_WORKER_GENERATE_URL = os.environ.get(
+    "CZAI_WORKER_GENERATE_URL", "http://localhost:8090/generate"
+)
+CZAI_WORKER_GENERATE_TIMEOUT_S = float(
+    os.environ.get("CZAI_WORKER_GENERATE_TIMEOUT_S", "300")
+)
 
 # -- v6.3: Calidad de contexto ----------------------------------------------
 # F3: Umbral para detectar volcados externos en A1 (contenido > 10K chars se

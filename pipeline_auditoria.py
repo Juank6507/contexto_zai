@@ -339,22 +339,13 @@ class AuditorWorkspace:
         # (daemon, CLI, tests) obtiene el mismo efecto en disco. La
         # auditoría sigue siendo detección pura (P1 conciliado); la
         # persistencia es un side-effect, no ejecución.
-        from datetime import datetime, timezone
-        pending_serializadas = [
-            task.model_dump(mode="json") if hasattr(task, "model_dump") else dict(task)
-            for task in workspace_audit["pending_tasks"]
-        ]
-        _pending_path = Path(workspace_dir) / "_pending_tasks.json"
-        _pending_payload = {
-            "tasks": pending_serializadas,
-            "total": workspace_audit["total_carencias"],
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        # v7.9 R1 (C-11/BC-11.1): delegada en el módulo único pending_tasks.py
+        # (alta_compat normaliza pT legacy a v2.0; idempotente por task_id).
+        from contexto_zai.pending_tasks import PendingTasksStore
+        _store_aud = PendingTasksStore(workspace_dir)
         try:
-            _pending_path.write_text(
-                _json_module.dumps(_pending_payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            for _pt in workspace_audit["pending_tasks"]:
+                _store_aud.alta_compat(_pt)
         except Exception as exc:  # pragma: no cover - best-effort persistencia
             logger.warning("v7.1.1 B2: no se pudo persistir _pending_tasks.json: %s", exc)
 

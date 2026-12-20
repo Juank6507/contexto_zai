@@ -1,4 +1,4 @@
-# contexto_zai/mini-services/worker-cascade/setup.ps1
+﻿# contexto_zai/mini-services/worker-cascade/setup.ps1
 # Script de setup y verificación para Windows (PowerShell 5+).
 #
 # QUÉ SOLUCIONA: en v6.0 no había verificación de entorno antes de arrancar el

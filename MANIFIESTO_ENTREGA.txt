@@ -1,26 +1,29 @@
-# Manifiesto de entrega contexto_zai v7.8 (corregido)
-# Generado: 2026-12-16T12:45:32.405404+00:00
-# Baseline: v7.7 (commit 76b5396) -> v7.8 (commit 5015030) -> v7.8 corregido (C4 #27/#30)
-# Zip SHA256: ver download/contexto_zai_v7.8.zip.sha256 (lado) y reply del agente
-# Total archivos: 301
+# Manifiesto de entrega contexto_zai v7.9 (r3: fix backtick huerfano linea 148 de update_czai.ps1)
+# Generado: 2026-12-20T14:13:43.455582+00:00
+# Baseline: v7.8 (reemplazo total) -> v7.9 (ciclo DCEPI: N0 MB + plugins + worker mecanico + W3 orquestador + pT v2.0 + H3 + enmienda R1)
+# Fix r2 (sesion 34): BOM UTF-8 en .ps1 + MANIFIESTO incluido en el zip
+# Fix r3 (sesion 36): backtick huerfano en linea 148 (cadena sin cerrar -> cascada de parseo PS 5.1); verificacion E8 lexer + E9 ast Python
+# Zip SHA256: ver download/contexto_zai_v7.9.zip.sha256 (lado) y reply del agente
+# Total archivos: 310
 
-VERSION: 7.8
+VERSION: 7.9
 
 ## Archivos (SHA256  ruta_relativa)
 
 326567c77a947c0f8cdb896694fd278f42dbd849723cf13efacdeb2fd225f320  .gitignore
-d08edbf50866c3650f3cddfb95c3b086633c4ea66cf76a0ade0a9e2bfb6305fd  1-LEER-PRIMERO.txt
+8d505579ca7e905992bf4e622349291a3fdaf1f8a259a4c8981cca2fa16c4a13  1-LEER-PRIMERO.txt
 159d42ef8c2590de6ab3047f2bdf1bab40f45e3250905973a871052cbf6f617b  Documentos/1-LEER-PRIMERO.txt
 fdf3aace60128ac298241210966623a442430c1c50d942ba3206bd7a6330f3d0  Documentos/DIAGNOSTICO_CONSENSO_v4.0.md
 b4fb6316bbbbde4c88c58c382d73eca69179315d4bd71189c71c59239fdc7dd2  Documentos/LEEME_INSTALACION.md
 03e77550553afc9397cfc2452d7583d72b10c2816acc85302170c7e86b30c856  Documentos/MANUAL_CZAI_v3.5.md
 0b10ab796c940e026a3a065c9849471a4b243b1f59e2b5444083e1e904bfa9f3  Documentos/MANUAL_CZAI_v4.0.md
 eb725b0a8aae85a5a3c301bc51aedbba0663c40d1b06678a1739ed8eb164d848  Documentos/Token.txt
-d08d6f13b5356bbcfd3c05b2a12bd9ff546cd9d12df2d3c78d694f1248a54f77  Documentos/historial_plan.md
-7334377c59b7b9e84069991572cd6f729f42a2ecfe4f8e47042ccf4a833009dc  Documentos/historial_spec.md
+ceefe08adde23ff104aa66c581a6675e9fce903dae84179b58610561961693cc  Documentos/historial_plan.md
+b803684c88254a57b6a4467b32a5e9a7eed75590819a63762243fb94b2c41a34  Documentos/historial_spec.md
 cf242779a79c7de44fbda3759f138144fdc05f1cfa21035c93f1793e1d854cfa  Documentos/metodologia_descubrimiento_jwt.md
 8c9a171eb6045ec726a39af086679d71998f4dfb4b351326480d34e6522a56f8  Documentos/metodologia_obtencion_jwt.md
 24c0369cf8505e223e71ea87c389d158c225582f7537f549b6fe590c04c4e176  Documentos/plan_implementacion_v7.8.md
+8c2e93063c85554b4d30e860731ab3f783d428a78c44f7c78edd4f79c1fb7541  Documentos/plan_implementacion_v7.9.md
 035231f6ac4432225b69469088bf4393ff76c624f8d9be1b78e4c7c71f5fc7b9  Documentos/plan_refactorizacion_v4.3.md
 837b69beeca093cea97e3ff437bd23b5d8e9b3305b421df66af57be0a86138e7  Documentos/plan_refactorizacion_v4.4.md
 0f8d4d8bc6509c64d04143c8249ef238dc59ee711b62d728edd31e88da1ece0c  Documentos/plan_refactorizacion_v5.0.md
@@ -58,7 +61,9 @@ c8c352ccad841f2c36d5e45f1d7bd619fae103ce0241634229c9b37b9a99fcfe  Documentos/pla
 f45897a320b950e7723f51473b102b132ba3f68882a1d898b9dfdb723d7abab8  Documentos/plan_refactorizacion_v7.6.md
 d7b92ef42d1d7c4b18c64e7eb1949e8c3803048b450826e9e44a17f011b3c9fb  Documentos/plan_refactorizacion_v7.7.1.md
 c205c58744253a1a5e8b229093b13edadba7958c6f832d75fe2ddf17f8a80e4a  Documentos/plan_refactorizacion_v7.7.md
+fdef4b95bb8fe8bd24a50fc70ec1ad63a1763ba7f9b049b10b96fee7d71d07b4  Documentos/registro_conciliacion_czai_v7.9.yaml
 08aafd27f598218564fa5dab78125a924e9e3ed1c3167b7f9cb82c4886940368  Documentos/spec_implementacion_v7.8.md
+1b83b90640bdc41d28b2393d0c9bdba61c8c0f13df161673d94235fb6fd1888c  Documentos/spec_implementacion_v7.9.md
 10653db83c17fe8eded2c4dc38a43a7689035625c6071b74c910bbd3327eeef2  Documentos/spec_recuperacion_contexto_v4.3.md
 3e77c5d0d91fee5ee4c73966e596047239b0d4ee0d563851dfd34f6f78b9d20f  Documentos/spec_recuperacion_contexto_v4.4.md
 8c6136a048ef8c480f6e5b06a9dbfd3cc26a3c3ee5efadd0f886a231e8f9c5f2  Documentos/spec_recuperacion_contexto_v5.0.md
@@ -98,7 +103,6 @@ ae34f7fbe2bca1db3ac1115aba67465d1126dcbaad4a7a0b34ae1ec38e1d87ba  Documentos/spe
 c5a1f955f623061b94c6c7a1dcf405a88d6f8dbff3b3d74b90bf015c038a5ddd  Documentos/spec_recuperacion_contexto_v7.7.1.md
 b98ab1a2d7a3ae665a3fd6031fb46238f015a7beec0ed276c631685064d09d57  Documentos/spec_recuperacion_contexto_v7.7.md
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  __init__.py
-cdcba8b581980a05a7aa5653fc4cb590fb772a51b6a43d9703955fc835ddb523  __pycache__/pipeline.cpython-312.pyc
 b04e9a5b4d1921915876ae482371b475c9ffb7ff7fe20f9f6ac3753a79f2383d  client/__init__.py
 44f180c12dfca78d7ba6eb70ea2a50e77cb451257aa39383a4d9d4bb888545ef  client/attachment_client.py
 874759bed3b3f086b98b55db73471c66ec7cfd8621269110ba82e7fdb44f0f5f  client/auth_client.py
@@ -108,7 +112,7 @@ b2d6ad02b4fadfca4edab3c9a67d7acb35c0af4c975c52dec8fd7783cc20b5ee  client/chat_cl
 444c9efc9532de40528f89c56b45f6f47e2f9087676e61a54f03c733208f7e6c  client/jwt_bridge_server.py
 4ea451970cd34e904207c171e1494e824fe96d3ce873fac881de9eff212bcaf5  client/web_reader.py
 5c1f0b20f168f0fedaae1c271a92c186924fbdc136443af76bed8a54d51520e7  client/zai_config.py
-c2bb8f355ffb4f8788778a167bce3117463ede2bcb6314e58f74d1f45013e6c2  config.py
+2d74b3e05397720e087cb82250e5078eb6e7ea5140eb1ee0798874ac7498226d  config.py
 7d961cc6367b923a225b2d7e81d59da4826f78f13c25275ebb7c28cd293cb112  context/__init__.py
 ff35f8101d8d7300c50311008296f4a63929e081a22cc2c5ba609fc8ff438e72  context/exporter.py
 ef40cebc56e4dd33949f14b0315600af479256a0724a63c5dfebb3662a5492b4  context/importer.py
@@ -121,7 +125,6 @@ f80902f65abfa214c9cb45593a2724d045b66735d81b3b9edda32585d4963ad4  detection/__in
 45ea183bcef48c0c90053bf5d09b93ad6fd55d0330836c52956b7f50622ebcbc  detection/lexic_trigger.py
 88a01918d700abef36cdda583866118a24737382b0887638974a6a0ef3793d1e  detection/self_questions.py
 8bfb3a2425be2ec8a816cdbd4b01283fad259992e5aba06abfb71218fe0641a5  detection/token_counter.py
-269deac4df1ded2df0876af7f5649e8484c002524ea89cb6fa62a9a0cb4867c4  entregas/registro_intentos.log
 62fa25a44130418821034cbe0ac379627466b01212028ab66be0774a5ebe70d6  generation/__init__.py
 c040929c3e1d6538e5fda99bc941767e0197db832f1fb026938fab563d93bea1  generation/bloque_generator.py
 5f840b5fcb32cf9d3e3401e8b98b4b23f1fe811aa9bb803c6c580768a93da996  generation/contexto_generator.py
@@ -161,28 +164,25 @@ fc93fbdf2f22f622290c77e548ab48d01ed82297e38bfc5eadaf4f9a941805f8  mini-services-
 cc0d2612bdec72ba344668563fda7424fac116510d9946e83529088d33e3d07e  mini-services-externos/task-bridge/index.py
 385e6effefb0a2d6a16ab20de8d3a59d5e4a3898f1806626c99ebfe08329acc6  mini-services/_launch.sh
 837c42327e8191f415ef4371d77541838cc614634f1b1d5ae3385d3395e5e3f3  mini-services/jwt-bridge/index.py
-0afd639ca2ff4c759476111749b13f36456bdafdcc5c348feeec32d4caf2ef41  mini-services/pipeline-daemon/__pycache__/index.cpython-312.pyc
-908cef2772a8cf258ae75c9444320e38131e5ec14b858f9b3609cab4f735ce58  mini-services/pipeline-daemon/index.py
-8637f2538626bb01b3dab7081edd921c97dd1866bb2030e356ea8dd6aafe200f  mini-services/pipeline-daemon/serve.log
-9154a6bdedffd1e19d154c1570bcd6ec51999aa058818bc935148dc4372cc96e  mini-services/pipeline-daemon/serve_stdout.log
+ffd74c1372b240027f1b23c8c190e20db70c7bf6bc954bf898853301632bcabd  mini-services/pipeline-daemon/index.py
 f6c02b79ee357ff14cf70fe1f6f97d3059c5a7177cbdc6cd7bf1d33b779d4f13  mini-services/pipeline-runner/launch.sh
 88290660b686fc4186840a120fb11bf33d085fc84fdbeda12914574d4915ae3a  mini-services/pipeline-runner/runner.py
 27af867528d0ee5025c59ae696ed2344fd6ab07c4024e2ecfec4d2b2e94135e6  mini-services/task-bridge/index.py
 46730a45ffd721b13e84d9b0e9e8aed98360d08a70b2149514061103e2f8a8c9  mini-services/worker-cascade/README.md
-216bda6daee0c5ece1503f9fd18b371021238ab6ac4b38ec13657b916bef9774  mini-services/worker-cascade/cli.ts
-3032357fc223a90ea50127877279dd303f7c16f69a79d4e1ae13c4b795a95615  mini-services/worker-cascade/index.ts
+34a0d438b65f345333472bd4bbcd0a3f322443cfefe388cdc0922c6460aa2871  mini-services/worker-cascade/cli.ts
+0ccddc0adc0a3ce906bd6440d8e4173d5e19ecc59f4ab399d8a6bf75530b86dc  mini-services/worker-cascade/index.ts
 cea802f5a0257b44c07878574fe7a9d2fe3d5541054d361897cd9df92f0faadb  mini-services/worker-cascade/package.json
-faa1146020f37d4198d9d078779f0b59c4ca10595e8ed73685962618fde75248  mini-services/worker-cascade/setup.ps1
+da7bee4089c7b4aa1bb841c9328ff5556ba69be7b7a59c47cd5a5961a5a7e793  mini-services/worker-cascade/setup.ps1
 59ebb2081d070f88dc704050ed1b030bf8269b8a53551ddf07a92c2052532c46  mini-services/worker-cascade/setup.sh
 bc6c62ca46190093c016aa14de409eb0901a837dbc4b8fdf1f2cc9c8fac35012  mini-services/worker-cascade/tests/self_test.ts
-84a048db03cd3024e984396ffbb8becda56436ec0b4388f4c78142b7938463af  mini-services/worker-cascade/worker_bun.log
 c1c2979741931b4bb4ef5032ec3e9140c0905eccc17df36ff973202d80a120f5  models.py
+39bf97fcce3efe2621fe73990db76707331c819d6b5dba60a94cf35dd3561a64  pending_tasks.py
 17e9fec3f7910c0e77a67ed9cd04450ea844da63338c2d9d8e2211fc578156df  pipeline.py
-73dbf5fe339e4c761d28f55cf7cec60a04208018427f74b321f7093e1c7d3d4a  pipeline_archivos.py
-0d16229472a520345d898e3e42eae93c19d0015eff158eeb16d54855731db528  pipeline_auditoria.py
-ffaf15602b7032269ce397445436aabc3b0681d26d97b6b714a122953e23854b  pipeline_cascada.py
+50e973ea64f45405527486f611f4cecbd936fbeead31c9f7684f32ea30fe88e4  pipeline_archivos.py
+10f2b8f89f8524f614fef9655681b54b1aec7194387d6ef83cc91b47e09a725e  pipeline_auditoria.py
+de0488489d7caf5d1ef3142a397b373e721255a5fd3ad5cf9e0ab065f4ca77be  pipeline_cascada.py
 6a4dc0650574d949350bac7a786205559249cfa2ca1b0283f908c92528c9b5de  pipeline_d7.py
-210b91be4bf046ab4707826590e0436464b50872e391b88dfdab8949fc735cc5  pipeline_w3.py
+c8c56e0fb88ee49c5e0628bb09dd5c4e8c856af7f71ad4ab4812b9d57ceaf7cc  pipeline_w3.py
 611f438bd707c7826cd9540c62c1ac1a785ea161824a393805cc89518ad06ca5  platforms/__init__.py
 0b33d380f6dba3dedba6a3a93a649610a4109febe7ec48de886aa70ce35f18f7  platforms/interfaces.py
 0e75ba820366c1534ce60bc8c0154588dbfbf4e887eef35a9f0c3ae69c5f186b  platforms/zai/__init__.py
@@ -231,8 +231,19 @@ c801d3ac86200d519d0e32e80a7955fd956277930e1dcf8552c68fb94bd559fd  sandbox-src/ap
 bba3a7726f9da7fbd5060c5ebb4021413e0fef2c92e5561e3d9c6dbdd47e2790  sandbox-src/components/czai/czai-bridge.tsx
 6f0adf27cb1a11b5b9d2b35587d4157b1f6c9526d475e7bfc4d31eb48fe224da  sandbox-src/lib/czai/bookmarklet.ts
 d72b9eb7f611efa6ef2b36b4924b74a5cf3f3301e00cbda6cd664502a926d838  sandbox-src/lib/czai/installer.ts
+898840e0fbd3a9c8a9d7d60059e059bf9439e3f8428e04e31b71dfa6ec795f5a  scripts/_golden_master_v79/MD5_BASELINE.txt
+216bda6daee0c5ece1503f9fd18b371021238ab6ac4b38ec13657b916bef9774  scripts/_golden_master_v79/cli.ts
+c2bb8f355ffb4f8788778a167bce3117463ede2bcb6314e58f74d1f45013e6c2  scripts/_golden_master_v79/config.py
+908cef2772a8cf258ae75c9444320e38131e5ec14b858f9b3609cab4f735ce58  scripts/_golden_master_v79/index.py
+3032357fc223a90ea50127877279dd303f7c16f69a79d4e1ae13c4b795a95615  scripts/_golden_master_v79/index.ts
+c1c2979741931b4bb4ef5032ec3e9140c0905eccc17df36ff973202d80a120f5  scripts/_golden_master_v79/models.py
+17e9fec3f7910c0e77a67ed9cd04450ea844da63338c2d9d8e2211fc578156df  scripts/_golden_master_v79/pipeline.py
+ffaf15602b7032269ce397445436aabc3b0681d26d97b6b714a122953e23854b  scripts/_golden_master_v79/pipeline_cascada.py
+210b91be4bf046ab4707826590e0436464b50872e391b88dfdab8949fc735cc5  scripts/_golden_master_v79/pipeline_w3.py
+627a62a8db11df658ca5a38c28c8b300674f6d5f90ababa1fa0d78b39f995930  scripts/_golden_master_v79/update_czai.ps1
 6902100df211afb04a6e6255141679c514d989673ce2df4c2374c395af610f40  scripts/czai-installer.bat
 417c3aa93e3026b2ce5c3ffb3df68a2e498326e8709a1b28f1a263f3eab6f15f  scripts/czai-installer.ps1
+4fda271b394f905e4afb3b25b3e009f10b7351d96f78cc409eb93d7a7cffbcaf  scripts/verify_v79.py
 64f29caa8f541b493a1d902e7a06e1d2882ccba8e0d5254bc62eed82ac1cb643  setup-czai.sh
 20fbadb1dd7b71c02299b0011df12f4cf006045e3a2981dd7369605c47a66acd  subagents/__init__.py
 61a08142946a4e4e51741eebe72d8eb4ec9401d89a962fa756a1d0e85db6b91b  subagents/_task_bridge.py
@@ -305,36 +316,7 @@ a4a6d80d6eafc55a9b916b0e958e34d61d835cf2ff764fc5a0e8fcfa9b87d51f  tests/test_w3_
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_paralelo_v75.py
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_resuelve_pending_bundle_v75.py
 10e37060c9a6c193048811cfd2e5ca40c62ac4def30f3a5c927cc22bfcd40ec3  tests/test_w3gen_cascada_completa_v72.py
-a1197295010eece32351ad347650c796668fc8417e45109d6c3cfac738de68ca  update_czai.ps1
+3493286333a9280ebe508de114f7b6ee672cb74f8f0d88b87e195e52cade84dd  update_czai.ps1
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  verification/__init__.py
 491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38  verification/verifier.py
-cf6a45fc46996b3edca2d31c080549392d859260738fa2557b8c38adcb0335a2  worklog.md
-
-## Cambios v7.8
-
-Task 1 - ThreadingHTTPServer: pipeline-daemon/index.py cambia el servidor
-  bloqueante por ThreadingHTTPServer + threading.Lock para writes concurrentes.
-Task 2 - Caso 4 terminal: pipeline.py detiene tras orch.activate() con
-  reason=workspace_exists_chat_id_differs (no continua P3/P14/Paso4/Paso5).
-Task 3 - daemon_startup siempre Caso 4: orchestrator.py detecta trigger_externo
-  y bypass JWT gate cuando daemon_startup u opcion_elegida_N.
-Task 4 - cobertura_bloques gate: pipeline_auditoria.py corrige bug v7.7.1 T4
-  (fallback _sha_actual -> _sha_previo). Envuelve C-03 en 'if not _skip_cobertura'.
-Task 5 - P14 eliminado: pipeline.py sin llamadas al post-run de enriquecimiento
-  de CicloW3 (simbolo removido, 0 ocurrencias en pipeline.py). Fix C4 #30.
-Task 6 - 00/03 sin placeholders:
-  6a: estado_generator._build_g0_b lee SOLO bloque_01.md
-  6b: exchange_builder.build_from_workspace asigna tema real del header
-  6c: estado_generator._build_g0_a devuelve referencia markdown a 03
-  6d: _generar_objetivo_con_llm con fallback determinista + daemon_files_only mode
-  6e: validadores Critico corregidos (estado pide G0.A+G0.B+G1, no G0.C)
-
-## Correccion v7.8 (2026-12-16, sesion worklog 26)
-
-- C4 #27 corregido: mini-services/pipeline-daemon/index.py linea 268 sin la palabra
-  'HTTPServer' (solo queda ThreadingHTTPServer, 5 menciones, todas ThreadingHTTPServer).
-- C4 #30 corregido: pipeline.py con 0 ocurrencias de _enriquecer_bloques_post_run
-  (antes 7: comentarios/docstrings + alias backward-compat linea 2891 eliminado).
-- MANIFIESTO_ENTREGA.txt regenerado con SHA256 binario y rutas bare.
-- worklog.md actualizado a sesiones 1-27 (base upload/worklog.md sesiones 1-23 + sesiones 24-27).
-- Spec+Plan DCEPI emitidos: Documentos/spec_implementacion_v7.8.md + plan_implementacion_v7.8.md (sesion 27).
+9a99e7ed184fc5a9413b000e0911309763dec01e7a43ea25e8a05949d4c95086  worklog.md

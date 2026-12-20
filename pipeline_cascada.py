@@ -170,81 +170,19 @@ def _arrancar_worker_y_esperar(
 def _persistir_pending_task_en_disco(
     workspace_dir: Path | str, task,
 ) -> None:
-    """v6.17 F11 (criterio 11): función única para persistir pending_tasks.
+    """v7.9 F1.a (C-11): delegada en el módulo único ``pending_tasks.py``.
 
-    Usada por:
-    - ``_post_bloque`` — llamado cuando un bloque cae a Nivel 3 desde la cascada.
-    - ``CascadaAccesoLLM._nivel3_subagentes`` — llamado para cada
-      pending_task publicada por Nivel 3.
-    - ``CicloD7._bucle_d7_completitud`` (F12) — llamado para cada
-      pending_task corregida que publica el bucle D7.
-
-    Las pending_tasks pueden caer desde cualquier nivel de la cascada
-    (N1, N2 o N3). Esta función es idempotente en cuanto al archivo:
-    lee, añade, escribe (append, no sobrescribir).
-
-    Args:
-        workspace_dir: Directorio del workspace.
-        task: SubagentTask (pydantic BaseModel) o dict a persistir.
+    La lógica de persistencia de pT vive SOLO en
+    ``PendingTasksStore`` (validación de pT completa al nacer, escritura
+    atómica tmp + ``os.replace``, lock ligero ``threading.Lock``,
+    idempotencia por ``task_id`` — garantías H4 del spec v7.9 §4.4). Este
+    wrapper de compatibilidad conserva la firma v6.17 F11 para los
+    llamadores existentes (``_post_bloque``, ``pipeline_d7``,
+    ``pipeline_w3``, ``pipeline.py``). Absorción declarada por el plan
+    v7.9 F1.a (zona quirúrgica ``pipeline_cascada.py:170``).
     """
-    import json as _json
-    ws = Path(workspace_dir)
-    path = ws / "_pending_tasks.json"
-    data: dict = {"tasks": []}
-    if path.exists():
-        try:
-            data = _json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or "tasks" not in data:
-                data = {"tasks": []}
-            if not isinstance(data.get("tasks"), list):
-                data["tasks"] = []
-        except Exception as e:
-            logger.warning(
-                "v6.17 F11: _pending_tasks.json corrupto, se reinicia: %s", e
-            )
-            data = {"tasks": []}
-    # Serializar la task — pydantic BaseModel usa model_dump(), otros
-    # objetos se caen a default=str para no romper el JSON.
-    try:
-        if hasattr(task, "model_dump"):
-            task_data = task.model_dump(mode="json")
-        elif isinstance(task, dict):
-            task_data = task
-        else:
-            task_data = _json.loads(_json.dumps(task, default=str))
-    except Exception as e:
-        logger.warning(
-            "v6.17 F11: no se pudo serializar pending_task (%s): %s",
-            type(task).__name__, e,
-        )
-        return
-    # Idempotencia: si la task ya está en el saco (mismo task_id), no
-    # añadir de nuevo. Esto permite que _post_bloque y el D7 llamen a
-    # esta función sin duplicar entradas.
-    new_task_id = task_data.get("task_id", "") if isinstance(task_data, dict) else ""
-    if new_task_id:
-        existing_ids = {
-            t.get("task_id", "")
-            for t in data["tasks"]
-            if isinstance(t, dict)
-        }
-        if new_task_id in existing_ids:
-            logger.info(
-                "v6.17 F11: pending_task %s ya persistida — idempotencia (no duplicar).",
-                new_task_id,
-            )
-            return
-    data["tasks"].append(task_data)
-    data["total"] = len(data["tasks"])
-    try:
-        path.write_text(
-            _json.dumps(data, indent=2, ensure_ascii=False, default=str),
-            encoding="utf-8",
-        )
-    except Exception as e:
-        logger.warning(
-            "v6.17 F11: no se pudo escribir _pending_tasks.json: %s", e
-        )
+    from contexto_zai.pending_tasks import PendingTasksStore
+    PendingTasksStore(workspace_dir).alta_compat(task)
 
 
 def _post_bloque(
@@ -1026,38 +964,60 @@ class CascadaAccesoLLM:
             )
         return ok
 
+    # v7.9 F2 (C-01.k2/BC-01.5): nivel resolutor registrado por la cascada
+    # de generación. Valores válidos: N0_mb | N1_worker | N2_proxy |
+    # N3_agente (definidos en pending_tasks.NIVELES_RESUELTA_POR). El
+    # llamador (W3, I-b) lo persiste en la pT resuelta vía el módulo único.
+    resuelta_por: Optional[str] = None
+
     def procesar_tarea_generacion(
         self,
         prompt: str,
         contexto: dict,
         tipo_validador: str,
     ) -> tuple[bool, str]:
-        """v7.2 F1 (item 4 — precondición): cascada para tareas de generación genérica.
+        """v7.9 F2/F7: cascada N0→N1→N2→N3 para tareas de generación genérica.
 
         Entrada genérica que ``CicloW3.ejecutar_subagente_generacion`` invoca
         para generar texto validado por Crítico (objetivo, D4, A3, A4).
-        Reutiliza la infraestructura de N1/N2/N3 **sin tocar** ``procesar_tarea``
-        (factor 6 — el método principal para bloques permanece intacto).
+        Reutiliza la infraestructura de niveles **sin tocar**
+        ``procesar_tarea`` (factor 6 — el método principal para bloques
+        permanece intacto).
 
-        Flujo (espejo del de ``procesar_tarea`` pero para prompts libres,
-        no para ``ThematicBlock``):
+        v7.9 F2 (C-01/BC-01, spec §3.1-§3.2): cadena CONFIGURABLE de
+        niveles N0→N1→N2→N3 con handler por nivel, construida desde la
+        configuración de plugins (``config.CZAI_PLUGIN_LEVELS`` — BC-01.1,
+        NH21). Degeneración SECUENCIAL sin reintentos dentro de la
+        cascada (I-1): los reintentos viven en el bucle del W3 con
+        feedback. Log secuencial de niveles sin saltos.
 
-        1. **N1 (worker Bun):** no aplica a prompts libres — el worker Bun
-           procesa ``bloque_*.md`` físicos, no prompts arbitrarios. Si en
-           el futuro el worker Bun soporta prompts libres, aquí se
-           invocaría. Por ahora, cae directo a N2 (documentado).
-        2. **N2 (proxy Z.ai):** invoca ``self._llm.call(prompt)``. Si
-           devuelve contenido, retorna ``(True, texto)``. Si falla (429,
-           timeout, excepción), cae a N3.
-        3. **N3 (subagentes del agente CZAI):** publica una ``pending_task``
-           con ``tipo="generacion_texto"`` (campo nuevo documentado en
-           ``models.py``) para que el agente CZAI la ejecute vía Task tool.
-           Retorna ``(False, "")``.
+        v7.9 F7 (H3/C-12, invariante I-5): contrato de retorno HONESTO —
+        TODAS las ramas de fallo retornan ``(False, "")``; nunca un
+        objeto en el slot booleano. El llamador actual (que además
+        chequea contenido vacío) queda operativo sin cambios (spec §10.1).
 
-        Invariante (a) de la spec v7.2: toda llamada al LLM pasa por la
-        cascada N1→N2→N3. No hay ``llm.call()`` fuera de la cascada.
-        ``CicloW3.ejecutar_subagente_generacion`` invoca este método en
-        vez de llamar a ``llm.call()`` directo (Bug 3 cerrado).
+        Handlers por nivel (cada uno degenera con ``(False, "")``):
+
+        1. **N0** (``_nivel0_model_broker``): plugin Model Broker — se
+           invoca SOLO tras health-check barato ``GET /health`` sin
+           cuota; sin health OK → degenera sin llamar (BC-01.2).
+           Errores interpretables (401/403/429/503/5xx/timeout/conexión
+           rechazada/contenido vacío) → degeneración inmediata.
+        2. **N1** (``_nivel1_worker_generate``): ejecutor mecánico del
+           worker bun vía ``POST /generate`` (spec §3.4). Si el worker
+           no está activo → degenera (el lanzamiento del worker sigue
+           siendo responsabilidad de ``_nivel1_worker_bun``).
+        3. **N2** (``_nivel2_llm_generate``): plataforma vía
+           ``PlatformLLM.call`` (misma lógica v7.2, ahora como handler
+           de la cadena). El camino N2 de BLOQUES (``_nivel2_proxy_zai``:
+           timeout, ThreadPoolExecutor, 429-polling 15s + 1 reintento,
+           flag ``_ultimo_error_proxy_429``) NO se toca (BC-06.1).
+        4. **N3** (``_nivel3_generacion``): TERMINAL — persiste la pT
+           v2.0 vía el módulo único ``pending_tasks.py`` (H4/BC-09.2)
+           con ``baremo_aplicado`` y la instrucción de terminación
+           N3-terminal (``resuelta_por='N3_agente'``, sin re-ciclo).
+
+        El nivel que resuelve registra ``self.resuelta_por`` (C-01.k2).
 
         Args:
             prompt: Prompt completo ya interpolado (la plantilla
@@ -1066,35 +1026,373 @@ class CascadaAccesoLLM:
                 prompt — el llamador lo hace antes de invocar este método.
             contexto: Metadatos para logging y trazabilidad
                 (``workspace_dir``, ``tema``, ``resumenes``, etc.). Se
-                propagan al ``context`` de la ``pending_task`` de N3.
+                propagan al ``contexto`` de la ``pending_task`` de N3
+                (y al ``context`` de compat).
             tipo_validador: Clave del validador que el W3 usará para
                 validar la respuesta (``"objetivo"``, ``"d4"``, ``"a3"``,
-                ``"a4"``). Se propaga al ``context`` de la ``pending_task``
-                de N3 para que el agente CZAI sepa qué validador aplicar.
+                ``"a4"``). Se propaga a la ``pending_task`` de N3.
 
         Returns:
             Tupla ``(ok, texto)``:
 
-            - ``(True, texto)`` si N2 completó (el W3 valida con el
-              Crítico después).
-            - ``(False, "")`` si N3 publicó ``pending_task``
-              (``tipo="generacion_texto"``). El W3 no devuelve
-              ``ultima_respuesta`` sin validar — devuelve ``""``.
+            - ``(True, texto)`` si N0/N1/N2 resolvió (el W3 valida con
+              el Crítico después).
+            - ``(False, "")`` si la cascada degeneró hasta N3 (pT
+              publicada/persistida para el agente CZAI) o si todos los
+              niveles fallaron — contrato honesto H3 (I-5).
+        """
+        # v7.9 F2 (BC-01.1): cadena configurable de niveles con handler
+        # por nivel, construida desde la configuración de plugins
+        # (config.CZAI_PLUGIN_LEVELS; orden canónico por defecto).
+        try:
+            from contexto_zai.config import CZAI_PLUGIN_LEVELS
+        except ImportError:
+            CZAI_PLUGIN_LEVELS = ("N0", "N1", "N2", "N3")
+        cadena = {
+            "N0": self._nivel0_model_broker,
+            "N1": self._nivel1_worker_generate,
+            "N2": self._nivel2_llm_generate,
+            "N3": self._nivel3_generacion,
+        }
+        niveles = [
+            (nombre, cadena[nombre])
+            for nombre in CZAI_PLUGIN_LEVELS
+            if nombre in cadena
+        ]
+
+        # v7.9 F2 (C-01.k2): reset del nivel resolutor por invocación.
+        self.resuelta_por = None
+
+        # v7.9 F2 (I-1): degeneración SECUENCIAL sin reintentos dentro de
+        # la cascada — log de niveles sin saltos.
+        for nombre, handler in niveles:
+            logger.info(
+                "v7.9 LOG-1: %s invocado (generacion_texto, tipo=%s).",
+                nombre, tipo_validador,
+            )
+            ok, texto = handler(prompt, contexto, tipo_validador)
+            if ok:
+                logger.info(
+                    "v7.9 LOG-1: %s completó la generación (tipo=%s, "
+                    "resuelta_por=%s, %d chars).",
+                    nombre, tipo_validador, self.resuelta_por, len(texto),
+                )
+                return True, texto
+            logger.info(
+                "v7.9 LOG-1: %s degeneró — siguiente nivel (sin "
+                "reintentos dentro de la cascada, I-1).",
+                nombre,
+            )
+
+        # v7.9 F7 (H3/I-5): TODAS las ramas de fallo retornan (False, "")
+        # honesto — nunca un objeto en el slot booleano.
+        return False, ""
+
+    def _limpiar_fences(self, texto: str) -> str:
+        """v7.9 F2: limpieza de fences markdown (lógica v7.2 de N2,
+        extraída para reutilizarla en los niveles N0/N1/N2 de la cadena
+        de generación)."""
+        texto = (texto or "").strip()
+        if texto.startswith("```markdown"):
+            texto = texto[len("```markdown"):]
+        elif texto.startswith("```json"):
+            texto = texto[len("```json"):]
+        elif texto.startswith("```"):
+            texto = texto[3:]
+        if texto.endswith("```"):
+            texto = texto[:-3]
+        return texto.strip()
+
+    def _nivel0_model_broker(
+        self,
+        prompt: str,
+        contexto: dict,
+        tipo_validador: str,
+    ) -> tuple[bool, str]:
+        """v7.9 F2 (C-01.k1): nivel N0 — plugin Model Broker (MB).
+
+        Contrato N0 (``informe_requisitos_model_broker.md``): acceso
+        genérico compatible OpenAI, SIN lógica de negocio (no compone
+        prompts, no valida, no decide baremos); health-check barato sin
+        cuota; errores interpretables → degeneración secuencial SIN
+        reintentos dentro de la cascada (I-1; contrato N0 §3.3).
+
+        BC-01.2: N0 se invoca SOLO tras health-check barato ``GET
+        /health``; sin health OK → degenera SIN llamar a generación.
+
+        Configuración 100% por plugin (``config.CZAI_PLUGINS
+        ['model_broker']``, registro del contrato N0 §7 — NH21): sin
+        URLs/credenciales/modelos hardcodeados en código. Si el plugin
+        no está configurado (``CZAI_PLUGIN_MB_URL`` vacío) degenera sin
+        llamar — añadir/quitar el plugin es sólo configuración (BC-02.3).
+
+        Args:
+            prompt: Prompt ya compuesto (la cascada no compone).
+            contexto: Metadatos de trazabilidad (no se envían al MB).
+            tipo_validador: Clave de validador W3 (no se envía al MB).
+
+        Returns:
+            ``(True, texto)`` si N0 resolvió (registra
+            ``self.resuelta_por="N0_mb"``); ``(False, "")`` si degenera.
+        """
+        import urllib.error
+        import urllib.request
+
+        try:
+            from contexto_zai.config import CZAI_PLUGINS
+        except ImportError:
+            logger.warning("v7.9 N0: config.CZAI_PLUGINS no disponible — degenera.")
+            return False, ""
+        plugin = (CZAI_PLUGINS or {}).get("model_broker") or {}
+        base_url = (plugin.get("base_url") or "").strip()
+        if not plugin.get("enabled") or not base_url:
+            # BC-01.2: sin plugin configurado, N0 degenera SIN llamar.
+            logger.info(
+                "v7.9 N0: plugin model_broker no configurado — degenera "
+                "sin llamar (BC-01.2)."
+            )
+            return False, ""
+
+        # 1) Health-check barato (GET, sin cuota, sin auth exigente —
+        #    contrato N0 §3.2).
+        health_url = base_url + (
+            (plugin.get("paths") or {}).get("health") or "/health"
+        )
+        health_timeout = float(
+            (plugin.get("timeouts") or {}).get("health_s") or 5
+        )
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(health_url, method="GET"),
+                timeout=health_timeout,
+            ) as resp:
+                if getattr(resp, "status", 200) != 200:
+                    logger.info(
+                        "v7.9 N0: health HTTP %s — degenera sin llamar "
+                        "(BC-01.2).", resp.status,
+                    )
+                    return False, ""
+                health_body = json.loads(
+                    (resp.read() or b"{}").decode("utf-8") or "{}"
+                )
+            logger.info(
+                "v7.9 N0: health OK (status=%s, models=%s).",
+                health_body.get("status"), health_body.get("models"),
+            )
+        except Exception as e:
+            logger.info(
+                "v7.9 N0: health no disponible (%s) — degenera sin llamar "
+                "(BC-01.2).", e,
+            )
+            return False, ""
+
+        # 2) Generación compatible OpenAI (contrato N0 §3.1).
+        modelo_heavy = (plugin.get("modelos") or {}).get("heavy") or ""
+        if not modelo_heavy:
+            logger.info(
+                "v7.9 N0: modelo heavy no declarado en el registro del "
+                "plugin — degenera (modelos por configuración, NH21)."
+            )
+            return False, ""
+        generacion = plugin.get("generacion") or {}
+        payload = {
+            "model": modelo_heavy,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": int(generacion.get("max_tokens") or 3000),
+            "temperature": float(generacion.get("temperature") or 0.3),
+        }
+        headers = {"Content-Type": "application/json"}
+        auth = plugin.get("auth") or {}
+        api_key = plugin.get("api_key") or ""
+        auth_tipo = str(auth.get("tipo") or "bearer").lower()
+        if api_key and auth_tipo == "bearer":
+            headers["Authorization"] = f"Bearer {api_key}"
+        elif api_key and auth_tipo == "header-custom":
+            headers[str(auth.get("header") or "Authorization")] = api_key
+        call_url = base_url + (
+            (plugin.get("paths") or {}).get("completions")
+            or "/v1/chat/completions"
+        )
+        call_timeout = float(
+            (plugin.get("timeouts") or {}).get("call_s") or 120
+        )
+        try:
+            req = urllib.request.Request(
+                call_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=call_timeout) as resp:
+                status = getattr(resp, "status", 200)
+                raw_body = resp.read()
+            if status != 200:
+                logger.info(
+                    "v7.9 N0: HTTP %s — degenera sin reintento (contrato "
+                    "N0 §3.3, I-1).", status,
+                )
+                return False, ""
+            data = json.loads((raw_body or b"{}").decode("utf-8") or "{}")
+        except urllib.error.HTTPError as e:
+            retry_after = ""
+            try:
+                retry_after = (e.headers or {}).get("Retry-After") or ""
+            except Exception:
+                retry_after = ""
+            logger.info(
+                "v7.9 N0: HTTPError %s%s — degenera sin reintento "
+                "(contrato N0 §3.3, I-1).",
+                e.code,
+                f" (Retry-After: {retry_after}s)" if retry_after else "",
+            )
+            return False, ""
+        except Exception as e:
+            logger.info(
+                "v7.9 N0: conexión rechazada/timeout (%s) — degenera "
+                "inmediatamente (I-1).", e,
+            )
+            return False, ""
+
+        # 3) Contenido: 200 con contenido vacío = fallo (contrato N0
+        #    §3.3) → degenera.
+        choices = data.get("choices") or [{}]
+        content_text = (
+            ((choices[0] or {}).get("message") or {}).get("content") or ""
+        )
+        content_text = self._limpiar_fences(content_text)
+        if not content_text:
+            logger.info(
+                "v7.9 N0: respuesta con contenido vacío — degenera "
+                "(contrato N0 §3.3)."
+            )
+            return False, ""
+        # Trazabilidad mínima (usage + request_id) al log del ciclo
+        # (contrato N0 §4.4).
+        logger.info(
+            "v7.9 N0: resolución en N0 (request_id=%s, usage=%s).",
+            data.get("request_id"), data.get("usage"),
+        )
+        self.resuelta_por = "N0_mb"
+        return True, content_text
+
+    def _nivel1_worker_generate(
+        self,
+        prompt: str,
+        contexto: dict,
+        tipo_validador: str,
+    ) -> tuple[bool, str]:
+        """v7.9 F2: nivel N1 — ejecutor mecánico del worker bun vía
+        ``POST /generate`` (spec §3.4, rewiring del transporte N1).
+
+        El worker (F3) es un ejecutor mecánico: prompt compuesto entra,
+        texto sale; sin composición ni validación en el worker. Este
+        nivel NO compone prompts y NO arranca el worker: si no está
+        activo en su puerto → degenera (el lanzamiento en background
+        sigue siendo responsabilidad de ``_nivel1_worker_bun`` en el
+        camino de bloques — decisión documentada en el informe I-a;
+        "N1 puede fallar si no hay worker activo").
+
+        Returns:
+            ``(True, texto)`` si N1 resolvió (registra
+            ``self.resuelta_por="N1_worker"``); ``(False, "")`` si
+            degenera (worker no activo, timeout, respuesta vacía).
+        """
+        import socket
+        import urllib.parse
+        import urllib.request
+
+        try:
+            from contexto_zai.config import (
+                CZAI_WORKER_GENERATE_URL,
+                CZAI_WORKER_GENERATE_TIMEOUT_S,
+            )
+        except ImportError:
+            logger.warning(
+                "v7.9 N1: config de transporte /generate no disponible — degenera."
+            )
+            return False, ""
+        # Verificación barata de vida del worker (puerto del health server).
+        parsed = urllib.parse.urlparse(CZAI_WORKER_GENERATE_URL)
+        host = parsed.hostname or "localhost"
+        port = parsed.port or 80
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(1)
+            vivo = sock.connect_ex((host, port)) == 0
+            sock.close()
+        except Exception:
+            vivo = False
+        if not vivo:
+            logger.info(
+                "v7.9 N1: worker mecánico no activo en %s:%s — degenera.",
+                host, port,
+            )
+            return False, ""
+        try:
+            req = urllib.request.Request(
+                CZAI_WORKER_GENERATE_URL,
+                data=json.dumps({"prompt": prompt}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(
+                req, timeout=float(CZAI_WORKER_GENERATE_TIMEOUT_S)
+            ) as resp:
+                status = getattr(resp, "status", 200)
+                raw_body = resp.read()
+            if status != 200:
+                logger.info(
+                    "v7.9 N1: /generate HTTP %s — degenera (sin "
+                    "reintentos, I-1).", status,
+                )
+                return False, ""
+            data = json.loads((raw_body or b"{}").decode("utf-8") or "{}")
+        except Exception as e:
+            logger.info(
+                "v7.9 N1: /generate falló (%s) — degenera (I-1).", e,
+            )
+            return False, ""
+        texto = self._limpiar_fences(str(data.get("text") or ""))
+        if not texto:
+            logger.info(
+                "v7.9 N1: /generate devolvió texto vacío — degenera."
+            )
+            return False, ""
+        self.resuelta_por = "N1_worker"
+        return True, texto
+
+    def _nivel2_llm_generate(
+        self,
+        prompt: str,
+        contexto: dict,
+        tipo_validador: str,
+    ) -> tuple[bool, str]:
+        """v7.9 F2: nivel N2 para prompts libres — plataforma vía
+        ``PlatformLLM.call``.
+
+        Misma lógica v7.2 (llamada con timeout alargado + limpieza de
+        fences), ahora como handler de la cadena configurable (BC-01.1).
+        El camino N2 de BLOQUES (``_nivel2_proxy_zai``: timeout,
+        ThreadPoolExecutor, 429-polling 15s + 1 reintento, flag de clase
+        ``_ultimo_error_proxy_429``) NO se toca (BC-06.1/factor 6).
+
+        Returns:
+            ``(True, texto)`` si N2 resolvió (registra
+            ``self.resuelta_por="N2_proxy"``); ``(False, "")`` si
+            degenera (sin LLM, excepción, contenido vacío).
         """
         # v7.2 F1: timeout (mismo patrón que _llamar_cascada_llm).
         try:
             from contexto_zai.config import PROXY_LLM_TIMEOUT
         except ImportError:
             try:
-                from contexto_zai.config import PROXY_ZAI_TIMEOUT as PROXY_LLM_TIMEOUT
+                from contexto_zai.config import (
+                    PROXY_ZAI_TIMEOUT as PROXY_LLM_TIMEOUT,
+                )
             except ImportError:
                 PROXY_LLM_TIMEOUT = 10
 
-        # N1: worker Bun no aplica a prompts libres (documentado).
-        # Caer directo a N2. No se invoca _nivel1_worker_bun porque ese
-        # método procesa ThematicBlock, no prompts arbitrarios.
-
-        # N2: proxy Z.ai (usa self._llm inyectado o construye default).
+        # N2: plataforma (usa self._llm inyectado o construye default).
         llm = self._llm
         if llm is None:
             try:
@@ -1103,61 +1401,87 @@ class CascadaAccesoLLM:
                 self._llm = llm
             except Exception as e:
                 logger.warning(
-                    "v7.2 F1: no se pudo construir LLM default para N2: %s", e,
+                    "v7.9 N2: no se pudo construir LLM default para N2: %s", e,
                 )
-                llm = None
-
-        if llm is not None:
-            try:
-                proxy_resp = llm.call(
-                    messages=[{"role": "user", "content": prompt}],
-                    model=llm.get_default_model_heavy(),
-                    max_tokens=3000,
-                    temperature=0.3,
-                    timeout=PROXY_LLM_TIMEOUT * 6,
-                )
-                content_text = (
-                    proxy_resp.get("choices", [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                )
-                content_text = (content_text or "").strip()
-                # Limpiar fences markdown (igual que _llamar_cascada_llm).
-                if content_text.startswith("```markdown"):
-                    content_text = content_text[len("```markdown"):]
-                elif content_text.startswith("```json"):
-                    content_text = content_text[len("```json"):]
-                elif content_text.startswith("```"):
-                    content_text = content_text[3:]
-                if content_text.endswith("```"):
-                    content_text = content_text[:-3]
-                content_text = content_text.strip()
-                if content_text:
-                    logger.info(
-                        "v7.2 F1: N2 completó generacion_texto (tipo=%s, %d chars).",
-                        tipo_validador, len(content_text),
-                    )
-                    return True, content_text
-                logger.warning(
-                    "v7.2 F1: N2 devolvió contenido vacío (tipo=%s) — cae a N3.",
-                    tipo_validador,
-                )
-            except Exception as e:
-                logger.warning(
-                    "v7.2 F1: N2 falló para generacion_texto (tipo=%s): %s — cae a N3.",
-                    tipo_validador, e,
-                )
-        else:
+                return False, ""
+        try:
+            proxy_resp = llm.call(
+                messages=[{"role": "user", "content": prompt}],
+                model=llm.get_default_model_heavy(),
+                max_tokens=3000,
+                temperature=0.3,
+                timeout=PROXY_LLM_TIMEOUT * 6,
+            )
+            content_text = (
+                proxy_resp.get("choices", [{}])[0]
+                .get("message", {})
+                .get("content", "")
+            )
+            content_text = self._limpiar_fences(content_text)
+            if content_text:
+                self.resuelta_por = "N2_proxy"
+                return True, content_text
             logger.warning(
-                "v7.2 F1: N2 no disponible (sin LLM) para generacion_texto (tipo=%s) — cae a N3.",
+                "v7.9 N2: contenido vacío para generacion_texto (tipo=%s) — "
+                "degenera a N3.",
                 tipo_validador,
             )
+            return False, ""
+        except Exception as e:
+            logger.warning(
+                "v7.9 N2: falló para generacion_texto (tipo=%s): %s — "
+                "degenera a N3.",
+                tipo_validador, e,
+            )
+            return False, ""
 
-        # N3: publicar pending_task para que el agente CZAI la ejecute vía
-        # Task tool. El agente CZAI ejecuta las pending_tasks automáticamente
-        # cuando lee status="waiting_for_agent" en _daemon_status.json
-        # (regla A5 worklog sesión 18 — F9 formaliza esta invariante).
-        from contexto_zai.models import SubagentTask
+    def _nivel3_generacion(
+        self,
+        prompt: str,
+        contexto: dict,
+        tipo_validador: str,
+    ) -> tuple[bool, str]:
+        """v7.9 F2/F6/F7: nivel N3 (TERMINAL) para prompts libres.
+
+        Persiste la pT v2.0 en el MISMO acto vía el módulo único
+        ``pending_tasks.PendingTasksStore`` (H4/BC-09.2 — corrige H4 de
+        v7.8: la ``SubagentTask`` se construía pero nunca se persistía).
+        La pT lleva:
+
+        - ``baremo_aplicado`` — viaja en la pT que el agente recibe en
+          N3 (auto-validación por instrucción, sin segunda llamada LLM;
+          BC-09.3).
+        - La instrucción de terminación N3-TERMINAL: al resolver, el
+          agente persiste ``status='resuelta'`` con
+          ``resuelta_por='N3_agente'`` SIN re-invocar endpoint ni pasar
+          de nuevo por el Crítico (0 iteraciones adicionales). El lado
+          bucle (no re-entrada al despacho del W3) se materializa y
+          verifica en F5 (I-b).
+
+        Compat v7.5 (NH19): la ``SubagentTask`` también se propaga en
+        ``self._pending_tasks`` para el mecanismo P10/P17 existente.
+
+        Contrato honesto (H3/I-5): retorna ``(False, "")`` — nunca un
+        objeto en el slot booleano.
+
+        Returns:
+            Siempre ``(False, "")`` (la tarea queda para el agente CZAI).
+        """
+        try:
+            from contexto_zai.pending_tasks import (
+                ORDEN_DEFAULT,
+                PendingTasksStore,
+                construir_pt_v2,
+            )
+            store = PendingTasksStore(self._workspace_dir)
+        except ImportError as e:
+            logger.warning(
+                "v7.9 N3: módulo único pending_tasks no disponible (%s); "
+                "la pT no se persiste en disco (degradación controlada).",
+                e,
+            )
+            store = None
+
         ctx = {
             "workspace_dir": str(self._workspace_dir),
             "tipo_validador": tipo_validador,
@@ -1168,16 +1492,50 @@ class CascadaAccesoLLM:
                 # No sobrescribir las claves reservadas.
                 if k not in ctx:
                     ctx[k] = v
+        task_id = f"generacion_{tipo_validador}_{int(time.time() * 1000)}"
+        baremo = (
+            contexto.get("baremo_aplicado")
+            if isinstance(contexto, dict)
+            else None
+        )
+        if store is not None:
+            try:
+                store.alta(
+                    construir_pt_v2(
+                        task_id=task_id,
+                        tipo="generacion_texto",
+                        endpoint="",
+                        orden=ORDEN_DEFAULT,
+                        prompt=prompt,
+                        datos_entrada={},
+                        contexto=dict(ctx),
+                        baremo_aplicado=(
+                            dict(baremo) if isinstance(baremo, dict) else {}
+                        ),
+                        creada_por="cascada",
+                        purpose=f"v7.9.nivel3.generacion_texto.{tipo_validador}",
+                        terminacion_n3_terminal=True,
+                    )
+                )
+            except Exception as e:
+                logger.warning(
+                    "v7.9 N3: persistencia de la pT %s falló: %s",
+                    task_id, e,
+                )
+        # Compat v7.5 (NH19): propagar la SubagentTask al llamador (P10 la
+        # propaga a OrchestratorResult.pending_tasks).
+        from contexto_zai.models import SubagentTask
         task = SubagentTask(
-            task_id=f"generacion_{tipo_validador}_{int(time.time() * 1000)}",
-            purpose=f"v7.2.nivel3.generacion_texto.{tipo_validador}",
+            task_id=task_id,
+            purpose=f"v7.9.nivel3.generacion_texto.{tipo_validador}",
             prompt=prompt,
             context=ctx,
             tipo="generacion_texto",
         )
-        # v7.5 D2 (C-02): la cascada NO crea ni persiste pending tasks.
-        # Devuelve la tarea al llamador (W3) para que él la gestione.
-        return task, ""
+        self._pending_tasks.append(task)
+        # v7.9 F7 (H3/I-5): contrato honesto — nunca un objeto en el slot
+        # booleano.
+        return False, ""
 
     def _escribir_checkpoint(self) -> None:
         """v6.16 F2 (criterios 35, 36): escribe ``_cascada_checkpoint.json``.
@@ -1243,6 +1601,20 @@ class CascadaAccesoLLM:
         que ordena al agente CZAI ejecutar las pending_tasks vía Task tool.
         N1 y N2 no necesitan al agente; solo N3 sí.
 
+        v7.9 F2 (rewiring del transporte — plan F2, zona 1229-1355): el
+        worker es el EJECUTOR MECÁNICO (``POST /generate`` en el health
+        server 8090, spec v7.9 §3.4). El lanzamiento arranca el worker en
+        modo SERVIDOR (``bun run index.ts``): el canal propio
+        ``_pending_blocks.json``/``_responses/`` del worker fue retirado en
+        F3, así que el worker ya no procesa bloques por sí mismo (estado
+        intermedio controlado S6 del plan: el productor de RESUMEN de
+        bloques queda transitoriamente sin destino hasta F4/I-b). El bucle
+        de monitorización de progreso se CONSERVA (factor 6): si otro
+        proceso escribe los artefactos, el nivel sigue esperando; sin
+        progreso → cae a N2 (log secuencial sin saltos, I-1). El
+        transporte ``POST /generate`` para prompts libres vive en
+        ``_nivel1_worker_generate`` (cadena de generación).
+
         Args:
             tareas: Lista de ThematicBlock pendientes.
 
@@ -1291,7 +1663,11 @@ class CascadaAccesoLLM:
             env = {**_os_mod.environ, "CZAI_WORKSPACE_DIR": str(self._workspace_dir)}
             try:
                 proc = _subprocess.Popen(
-                    ["bun", "run", "cli.ts", "run"],
+                    # v7.9 F2: modo SERVIDOR del ejecutor mecánico (health
+                    # server 8090 + POST /generate). El modo antiguo
+                    # (``cli.ts run``) procesaba _pending_blocks.json — canal
+                    # retirado por F3 (spec v7.9 §3.4).
+                    ["bun", "run", "index.ts"],
                     cwd=WORKER_BUN_DIR,
                     env=env,
                     stdout=_subprocess.PIPE,
@@ -1524,7 +1900,8 @@ class CascadaAccesoLLM:
         return (bool(ok), was_429_retry)
 
     def _nivel3_subagentes(self, tareas: list) -> bool:
-        """Nivel 3: subagentes del agente CZAI — v6.17 F2 + D1.
+        """Nivel 3: subagentes del agente CZAI — v6.17 F2 + D1; v7.9 F6:
+        regla N3-TERMINAL (C-09.k1 / BC-09.2 / BC-09.3).
 
         El proceso Python NO puede invocar el Task tool directamente. Pero
         puede publicar pending_tasks y devolver el control al agente CZAI
@@ -1535,14 +1912,28 @@ class CascadaAccesoLLM:
 
         1. Construir el prompt con ``PROMPT_FUSIONADO_W1W2W3`` (el mismo
            prompt fusionado W1+W2+W3 que usa Nivel 2 al llamar al proxy).
-        2. Publicar la pending_task en ``_pending_tasks.json`` (con el
-           prompt construido) vía ``_persistir_pending_task_en_disco``.
-        3. Devolver False (indicando que el agente CZAI debe procesar las
-           pending_tasks).
+        2. v7.9 F6 (BC-09.2): persistir la pT v2.0 en el MISMO acto de
+           resolución vía el módulo único ``pending_tasks.py`` — con el
+           prompt construido, el ``baremo_aplicado`` del endpoint de
+           bloque (el baremo viaja en la pT que el agente recibe:
+           auto-validación por instrucción, sin segunda llamada LLM —
+           BC-09.3) y la INSTRUCCIÓN de terminación N3-terminal: al
+           resolver, el agente persiste la pT como ``resuelta`` con
+           ``resuelta_por="N3_agente"`` SIN re-invocar endpoint ni pasar
+           de nuevo por el Crítico (0 iteraciones adicionales). El lado
+           bucle (no re-entrada al despacho del W3) se materializa y
+           verifica en F5 (I-b).
+        3. Propagar la ``SubagentTask`` en ``self._pending_tasks``
+           (compat v7.5: el caller P10 la propaga a
+           ``OrchestratorResult.pending_tasks``).
+
+        v7.9 F6 (I-5): contrato honesto de retorno — devuelve ``False``
+        (bool); nunca un objeto en el slot booleano (v7.8 retornaba la
+        task dentro del bucle — defecto H3/I-5 corregido).
 
         Nivel 3 no llama al proxy: si lo hiciera, sería Nivel 2. Nivel 3
-        publica pending_tasks para que el agente CZAI las resuelva con
-        Task tool.
+        publica/persiste pending_tasks para que el agente CZAI las
+        resuelva con Task tool.
 
         v7.2 F9 (item 9, invariante e): N3 es el ÚNICO nivel de la
         cascada autorizado a publicar ``pending_tasks`` cuyo efecto es
@@ -1565,9 +1956,9 @@ class CascadaAccesoLLM:
 
         Returns:
             True si no hay tareas que procesar. False si hay pending_tasks
-            publicadas en ``self._pending_tasks`` para que el agente CZAI
-            las procese con Task tool (y el bucle D7 las reintente con
-            feedback hasta ``MAX_ITER_D7=5``).
+            publicadas/persistidas para que el agente CZAI las procese
+            con Task tool (y el bucle D7 las reintente con feedback hasta
+            ``MAX_ITER_D7=5``).
         """
         if not tareas:
             return True
@@ -1575,8 +1966,24 @@ class CascadaAccesoLLM:
         from contexto_zai.models import SubagentTask
         # Lazy import para evitar dependencia circular.
         from contexto_zai.pipeline_w3 import PROMPT_FUSIONADO_W1W2W3
+        # v7.9 F6 (BC-09.2): módulo único de persistencia de pT (F1.a).
+        from contexto_zai.pending_tasks import (
+            ORDEN_BLOQUES,
+            PendingTasksStore,
+            construir_pt_v2,
+        )
+        try:
+            from contexto_zai.config import (
+                RESUMEN_ETIQUETAS_PROHIBIDAS,
+                RESUMEN_MAX_CHARS,
+                RESUMEN_MIN_CHARS,
+            )
+        except ImportError:
+            RESUMEN_MIN_CHARS, RESUMEN_MAX_CHARS = 600, 900
+            RESUMEN_ETIQUETAS_PROHIBIDAS = ()
 
         ws = Path(self._workspace_dir)
+        store = PendingTasksStore(ws)
 
         # v6.17 F2 + D1: Nivel 3 publica pending_tasks con el prompt
         # construido con PROMPT_FUSIONADO_W1W2W3. El agente CZAI las procesa
@@ -1608,43 +2015,81 @@ class CascadaAccesoLLM:
 
             prompt = PROMPT_FUSIONADO_W1W2W3.format(bloque_content=bloque_content)
 
-            # 2. Publicar la pending_task en _pending_tasks.json (con el
-            #    prompt construido).
-            task = SubagentTask(
-                task_id=f"enriquecer_{block_id}",
-                purpose=f"v6.17.nivel3.{filename}",
-                prompt=prompt,
-                context={"filename": filename, "chat_label": "cascada_n3"},
-            )
-            # v7.5 D2 (C-02): la cascada NO crea ni persiste pending tasks.
-            # Devuelve la tarea al llamador (W3) para que él la gestione.
-            # v7.6.1 Bug 5 fix: la cascada marca waiting_for_agent en
-            # _daemon_status.json cuando cae a N3 — el agente debe ser
-            # notificado de que tiene que actuar.
+            # 2. v7.9 F6 (BC-09.2/BC-09.3): persistir la pT v2.0 COMPLETA en
+            #    el mismo acto vía el módulo único, con baremo del endpoint
+            #    de bloque e instrucción de terminación N3-terminal.
+            baremo_bloque = {
+                "min_len": RESUMEN_MIN_CHARS,
+                "max_len": RESUMEN_MAX_CHARS,
+                "secciones": [],
+                "prohibidos": list(RESUMEN_ETIQUETAS_PROHIBIDAS),
+            }
             try:
-                import json as _json_n3
-                import time as _time_n3
-                from datetime import datetime, timezone as _tz_n3
-                _ds_path = ws / "_daemon_status.json"
-                _ds = {
-                    "status": "waiting_for_agent",
-                    "motivo": "cascada_cayo_a_N3",
-                    "timestamp": int(_time_n3.time()),
-                    "updated_at": datetime.now(_tz_n3.utc).isoformat(),
-                }
-                _ds_path.write_text(
-                    _json_n3.dumps(_ds, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
+                pt = construir_pt_v2(
+                    task_id=f"enriquecer_{block_id}",
+                    tipo="enriquecer_bloque",
+                    endpoint="/generar-resumen-bloque",
+                    orden=ORDEN_BLOQUES,
+                    prompt=prompt,
+                    datos_entrada={"filename": filename},
+                    contexto={
+                        "filename": filename,
+                        "chat_label": "cascada_n3",
+                        "workspace_dir": str(ws),
+                    },
+                    baremo_aplicado=baremo_bloque,
+                    creada_por="cascada",
+                    purpose=f"v7.9.nivel3.{filename}",
+                    terminacion_n3_terminal=True,
                 )
+                store.alta(pt)
+            except Exception as e:
                 logger.warning(
-                    "v7.6.1 Bug5: cascada cayó a N3 — _daemon_status.json "
-                    "marcado waiting_for_agent (motivo=cascada_cayo_a_N3)."
+                    "v7.9 F6: persistencia de la pT de bloque %s falló: %s",
+                    block_id, e,
                 )
-            except Exception as _e_n3:
-                logger.warning("v7.6.1 Bug5: no se pudo marcar waiting_for_agent: %s", _e_n3)
-            return task
+                pt = None
 
-        # 3. Devolver False (el agente CZAI debe procesar las pending_tasks).
+            # 3. Compat v7.5: propagar la SubagentTask al caller (P10/P17).
+            #    El ``context`` de compat lleva el mismo ``contexto`` v2.0
+            #    de la pT (incluye terminación N3-terminal).
+            self._pending_tasks.append(
+                SubagentTask(
+                    task_id=f"enriquecer_{block_id}",
+                    purpose=f"v7.9.nivel3.{filename}",
+                    prompt=prompt,
+                    context=dict((pt or {}).get("contexto")
+                                 or {"filename": filename,
+                                     "chat_label": "cascada_n3"}),
+                )
+            )
+
+        # 4. v7.6.1 Bug 5 (conservado): la cascada marca waiting_for_agent en
+        #    _daemon_status.json cuando cae a N3 — el agente debe ser
+        #    notificado de que tiene que actuar.
+        try:
+            import json as _json_n3
+            import time as _time_n3
+            from datetime import datetime, timezone as _tz_n3
+            _ds_path = ws / "_daemon_status.json"
+            _ds = {
+                "status": "waiting_for_agent",
+                "motivo": "cascada_cayo_a_N3",
+                "timestamp": int(_time_n3.time()),
+                "updated_at": datetime.now(_tz_n3.utc).isoformat(),
+            }
+            _ds_path.write_text(
+                _json_n3.dumps(_ds, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            logger.warning(
+                "v7.6.1 Bug5: cascada cayó a N3 — _daemon_status.json "
+                "marcado waiting_for_agent (motivo=cascada_cayo_a_N3)."
+            )
+        except Exception as _e_n3:
+            logger.warning("v7.6.1 Bug5: no se pudo marcar waiting_for_agent: %s", _e_n3)
+
+        # 5. v7.9 F6 (I-5): contrato honesto de retorno — False (bool).
         return False
 
     def _esperar_y_verificar_progreso(self) -> bool:

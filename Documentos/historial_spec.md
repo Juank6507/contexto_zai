@@ -8215,8 +8215,13 @@ La v6.12 dejó 21 problemas detectados tras el DCEPI de corrección (elementos D
 | v7.5 | 2026-12-06 | 636 | Reestructuración D1-D10: Crítico=subagente, cascada=solo LLM, W3 paralelo, sin regex, auditoría=completitud, dos caminos daemon, daemon vigilante, bundle D9, logger unificado | `spec_v7.5.md` |
 | v7.5.1 | 2026-12-07 | 47 | Correcciones de v7.5 por otro agente CZAI | `spec_v7.5.1.md` |
 | v7.5.2 | 2026-12-08 | 481 | 4 fixes D1-D4: daemon persiste opciones Caso 4, auditoría detecta archivos ausentes, SubprocesoArchivos condicional, eliminar todos los placeholders | `spec_v7.5.2.md` |
+| v7.6 | 2026-12-10 | 912 | Reestructuración del pipeline a 10 pasos (0-9) con W3 #1 y W3 #2, módulos con endpoints y baremo táctico con datos reales | `spec_recuperacion_contexto_v7.6.md` |
+| v7.6.1 | 2026-12-10 | — | Correcciones de v7.6 (Bug 2-4: RotatingFileHandler, resultado pipeline, G0.B vacía) | — |
+| v7.7 | 2026-12-13 | 20 | 23 tickets sobre v7.6.1 (P0-1..END-5: comparación source_sha256, W3 invoca endpoints, endpoints individuales, cobertura en TIPO_A_MODULO, no falso verde D7) | `spec_recuperacion_contexto_v7.7.md` |
+| v7.7.1 | 2026-12-13 | 147 | 12 tickets quirúrgicos sobre v7.7 (T1-T12: logs 0+8+1, Caso 4 sin hardcode, chat_id real, cobertura respeta SHA, un solo endpoint por archivo, G0.B por LLM, bucle Crítico→endpoint→rechazo→log, fin falso éxito ya_existe, guards cableados, consistencia estado) | `spec_recuperacion_contexto_v7.7.1.md` |
+| v7.8 | 2026-12-16 | 213 | 6 tareas conciliadas con baremo de runtime (ThreadingHTTPServer, Caso 4 terminal, Caso 4 fuente externa, cobertura gate, P14 eliminado, 00/03 sin placeholders generados por LLM con datos reales) | `spec_implementacion_v7.8.md` |
 
-**Versión vigente:** v7.5.2 (commit `d1f348a`).
+**Versión vigente:** v7.8 (commit `d7e6166`).
 
 
 - Este documento fue generado el 2025-01-09 consolidando las 10 versiones

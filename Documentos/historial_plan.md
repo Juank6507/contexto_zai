@@ -3797,8 +3797,13 @@ Lo que ya funciona NO se toca. Los cambios son quirúrgicos en tres puntos del p
 | v7.4 | 2026-12-04 | — | Unificación pipeline-run + elegir-opcion | `plan_v7.4.md` |
 | v7.5 | 2026-12-06 | 500 | Reestructuración D1-D10 (8 fases) | `plan_v7.5.md` |
 | v7.5.2 | 2026-12-08 | 519 | 4 fixes D1-D4 (5 fases F1-F5) | `plan_v7.5.2.md` |
+| v7.6 | 2026-12-10 | 848 | Pipeline 10 pasos (0-9), W3 #1/W3 #2, módulos con endpoints, baremo táctico (fases por datos reales) | `plan_refactorizacion_v7.6.md` |
+| v7.6.1 | 2026-12-10 | — | Correcciones de v7.6 (Bug 2-4) | — |
+| v7.7 | 2026-12-13 | 19 | 23 tickets sobre v7.6.1 (P0-1..END-5), un Gauntlet por ticket | `plan_refactorizacion_v7.7.md` |
+| v7.7.1 | 2026-12-13 | 200 | 12 tickets quirúrgicos (T1-T12), 12 Gauntlets individuales, 4 fases de implementación | `plan_refactorizacion_v7.7.1.md` |
+| v7.8 | 2026-12-16 | 134 | 6 tareas con baremo de runtime (F1-F6: ThreadingHTTPServer, Caso 4 terminal, fuente externa, cobertura gate, P14 eliminado, 00/03 sin placeholders), verificación estática 10 sentencias C4 + Gauntlet runtime | `plan_implementacion_v7.8.md` |
 
-**Versión vigente:** v7.5.2 (commit `d1f348a`).
+**Versión vigente:** v7.8 (commit `d7e6166`).
 
 - Este documento fue generado el 2025-01-09 consolidando las 6 versiones
   históricas iniciales de plan del proyecto CZAI.

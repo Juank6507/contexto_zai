@@ -1,0 +1,237 @@
+# FICHA DE CONCILIACION CONGELADA -- contexto_zai (CZAI) v7.9
+# Sede: guardrails/registros/registro_conciliacion_czai_v7.9.yaml (motor del meta-proyecto).
+# Conciliacion punto por punto CERRADA por el Director: sesiones 29-32 del worklog CZAI
+#   (worklog: contexto_zai/worklog.md; informe de conciliacion autocontenido con baremo
+#   BC-01..BC-13 en Download/informe_conciliacion_post_v7.8.md, validado por el Director:
+#   "Correcto ya puedes invocar la skills EPI..." trace 1a290fd5d23e419d, 2026-12-19).
+# Los 13 items C-01..C-13 corresponden 1:1 a los elementos BC-01..BC-13 del baremo de
+#   cumplimiento de la seccion 10 de ese informe. Criterios del catalogo CERRADO
+#   (presencia | ausencia | test_existente | inventario); los criterios SIMULADOS del
+#   baremo se ejecutan mecanicamente por scripts/verify_v79.py (test_existente) y su
+#   veredicto lo emite el Critico subagente independiente (GH-17).
+# La firma SHA256 de este fichero CONGELADO la asienta la spec v7.9 (E) y el motor la
+#   verifica al cargar (--hash-ficha, fail-closed).
+# ENMIENDA R1 (2026-12-20, antes del Crítico, P11 - eslabon corregido, misma version):
+#   el hallazgo C1-a del Actuador I-b (escritoras legacy directas de _pending_tasks.json en
+#   pipeline_auditoria.py y pipeline_archivos.py) contradice la garantia H4 CONCILIADA POR
+#   EL DIRECTOR (informe de conciliacion §7.4 garantia 1: "modulo unico de escritura de pT
+#   para TODO el ciclo de vida"). El grafo congelado omite esos dos archivos por error de
+#   redaccion de la ficha. La enmienda es ADITIVA: 2 archivos al grafo + 1 criterio en C-11
+#   (delegacion alta_compat). Hash original congelado: 4738d378f3058e637755700dfba7b791b0fac4864e43fbb116e447ee2a037002.
+# ENMIENDA R1.b (2026-12-20): el criterio ausencia("_persistir_pending_task_en_disco") en
+#   pipeline_cascada.py contradecía el diseño del PLAN v7.9 F1.a (wrapper de compatibilidad
+#   de una línea DELEGADO en el módulo único — permitido expresamente por el plan). Se
+#   sustituye por la intención real: presencia("alta_compat") en pipeline_cascada.py
+#   (delegación demostrable) + test_existente que verifica que el CUERPO del wrapper no
+#   escribe directamente (sin json.dump/open w). La intención conciliada (H4: cero lógica
+#   de escritura fuera del módulo único) queda intacta y MÁS precisa.
+version_ficha: "1.0"
+proyecto: czai
+ciclo: "7.9"
+congelada: "2026-12-19"
+espec: "contexto_zai/Documentos/spec_implementacion_v7.9.md"
+plan: "contexto_zai/Documentos/plan_implementacion_v7.9.md"
+veredictos: "estrategia/guardrails/registros/veredicto_gauntlet_czai_v7.9.yaml"
+evidencias: "estrategia/guardrails/registros/evidencias_czai_v7.9.yaml"
+grafo:
+  - "contexto_zai/pipeline_cascada.py"
+  - "contexto_zai/pipeline_w3.py"
+  - "contexto_zai/pipeline_auditoria.py"
+  - "contexto_zai/pipeline_archivos.py"
+  - "contexto_zai/pipeline.py"
+  - "contexto_zai/config.py"
+  - "contexto_zai/pending_tasks.py"
+  - "contexto_zai/mini-services/pipeline-daemon/index.py"
+  - "contexto_zai/mini-services/worker-cascade/index.ts"
+  - "contexto_zai/mini-services/worker-cascade/cli.ts"
+  - "contexto_zai/scripts/verify_v79.py"
+  - "contexto_zai/Documentos/spec_implementacion_v7.9.md"
+  - "contexto_zai/Documentos/plan_implementacion_v7.9.md"
+  - "contexto_zai/MANIFIESTO_ENTREGA.txt"
+  - "contexto_zai/1-LEER-PRIMERO.txt"
+  - "contexto_zai/update_czai.ps1"
+  - "contexto_zai/worklog.md"
+items:
+  - id: C-01
+    decision: "BC-01 Cascada N0->N1->N2->N3 con degeneracion secuencial: N0 = endpoint del Model Broker (acceso directo a modelos, plugin externo); si N0 no esta disponible (no responde, 503, 429 sostenido, timeout, contenido vacio) degenera secuencialmente N0->N1->N2->N3 sin reintentos dentro de la cascada; toda llamada LLM de cualquier pieza recorre la misma cadena; la pT resuelta registra resuelta_por del nivel que la resolvio (N0_mb|N1_worker|N2_proxy|N3_agente)."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "_nivel0"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "resuelta_por"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc01_degeneracion_secuencial"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc01_n0_stub_resuelve_en_n0"
+        esperado: 1
+  - id: C-02
+    decision: "BC-02 Agnosticismo de plataforma: el daemon y la cascada NO conocen plataformas por nombre; la cadena de niveles se construye desde configuracion de plugins (semillas PlatformLLM v7.0 F2 y factory por env var v7.0 F3); 0 nombres de plataforma en la ruta de ejecucion fuera de la capa de plugins/config."
+    criterios:
+      - tipo: ausencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "z-ai-config"
+        esperado: 0
+      - tipo: presencia
+        objetivo: "contexto_zai/config.py"
+        patron: "CZAI_PLUGIN"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc02_agnosticismo"
+        esperado: 1
+  - id: C-03
+    decision: "BC-03 Unica puerta LLM: endpoints de modulos, Critico y worker resuelven sus llamadas a traves de la cascada; 0 llamadas directas a proxy/modelos fuera de la cadena."
+    criterios:
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc03_unica_puerta"
+        esperado: 1
+  - id: C-04
+    decision: "BC-04 Worker bun = ejecutor mecanico N1: sin prompts de tarea (PROMPT_RESUMEN, PROMPT_EXTRACT_ALL, SYSTEM_PROMPT_HEAVY/LIGHT migrados), sin canal propio _pending_blocks.json ni _responses/; interfaz prompt compuesto entra (POST /generate en el health server 8090) -> texto sale; cola secuencial, backoff y cache intactos; transporte configurable por plugin (LLMProvider v7.0 F3)."
+    criterios:
+      - tipo: ausencia
+        objetivo: "contexto_zai/mini-services/worker-cascade/index.ts"
+        patron: "PROMPT_RESUMEN"
+        esperado: 0
+      - tipo: ausencia
+        objetivo: "contexto_zai/mini-services/worker-cascade/index.ts"
+        patron: "_pending_blocks"
+        esperado: 0
+      - tipo: presencia
+        objetivo: "contexto_zai/mini-services/worker-cascade/index.ts"
+        patron: "/generate"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc04_worker_mecanico"
+        esperado: 1
+  - id: C-05
+    decision: "BC-05 Migracion de tareas del worker a endpoints del daemon: /generar-resumen-bloque y /generar-extract-bloque (nomenclatura final de la spec) en el patron TIPO_A_ENDPOINT_MODULO; POST con bloque real produce respuesta via cascada; el resultado sigue siendo fisicamente verificable (compatibilidad del canal de bloques)."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/mini-services/pipeline-daemon/index.py"
+        patron: "generar-resumen-bloque"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/mini-services/pipeline-daemon/index.py"
+        patron: "generar-extract-bloque"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc05_endpoints_bloques"
+        esperado: 1
+  - id: C-06
+    decision: "BC-06 Proxy APA (N2) sin cambios funcionales: diff del camino N2 respecto a v7.8 solo cableado (invocado tras N1); timeout, ThreadPoolExecutor, 429-polling y flag _ultimo_error_proxy_429 intactos."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "_ultimo_error_proxy_429"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc06_n2_sin_cambios"
+        esperado: 1
+  - id: C-07
+    decision: "BC-07 Ciclo W3 orquestador + completitud por endpoint: paso 1 verifica completitud y delega la cumplimentacion al endpoint declarado en la pT (cada endpoint tiene su catalogo y su baremo); el W3 no inventa campos; la pT cumplimentada se persiste; el campo endpoint de la pT es la fuente de la invocacion en runtime y TIPO_A_ENDPOINT_MODULO queda relegada a catalogo de creacion para la auditoria."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_w3.py"
+        patron: "completitud"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc07_completitud_endpoint"
+        esperado: 1
+  - id: C-08
+    decision: "BC-08 Critico central unico via cascada (conciliacion 3.1): un unico Critico LLM llamado via cascada aplicando el baremo que determina el endpoint (baremo_aplicado viaja como dato en la pT); rechazo persiste porque_rechazada + iteracion en el mismo ciclo; pre-filtro estatico barato conservado en el endpoint; CicloCriticoEndpoint evolucionado de critico estatico a critico LLM; no existen criticos por endpoint."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_w3.py"
+        patron: "baremo_aplicado"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_w3.py"
+        patron: "porque_rechazada"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc08_critico_central"
+        esperado: 1
+  - id: C-09
+    decision: "BC-09 Regla N3-terminal: si la cascada degenera a N3 y el agente resuelve, el resultado se persiste directamente y la pT se marca resuelta con resuelta_por=N3_agente SIN re-ciclo (ni endpoint ni Critico); el baremo viaja en la pT que el agente recibe (auto-validacion por instruccion)."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "N3_agente"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc09_n3_terminal"
+        esperado: 1
+  - id: C-10
+    decision: "BC-10 Esquema pT v2.0 + completitud + orden: toda pT nace con TODOS los campos obligatorios (endpoint, orden, status, iteracion+max_iter, porque_rechazada, feedback_historial, baremo_aplicado, creada_por/en, resuelta_en, resuelta_por); la validacion vive en el modulo unico de persistencia (pT incompleta al nacer -> error y NO se persiste); orden de resolucion ascendente segun orden canonico (0: 00 estado -> 1: 01 indice -> 2: 02 decisiones -> 3: 03 objetivo -> 10+: bloques), FIFO por creada_en dentro del mismo orden; una pT rechazada tiene prioridad sobre tareas nuevas; agotada -> fallida persistida y no re-entra."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pending_tasks.py"
+        patron: "CAMPOS_OBLIGATORIOS"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pending_tasks.py"
+        patron: "os.replace"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc10_orden_rechazadas"
+        esperado: 1
+  - id: C-11
+    decision: "BC-11 Garantia H4 persistencia: UN modulo de escritura de pT (unificacion de _persistir_pending_task_en_disco y _crear_pending_task); escritura atomica (fichero temporal + os.replace); toda transicion de estado persiste inmediatamente; el disco es la unica fuente de verdad (cada pasada del W3 lee el fichero fresco); lock ligero para ThreadingHTTPServer; la persistencia vive en el sandbox del proyecto contexto_zai, nunca en el disco del Director; reinicio del daemon retoma las pT desde el punto exacto (iteracion, porque_rechazada, feedback_historial)."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/pending_tasks.py"
+        patron: "atomic"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_cascada.py"
+        patron: "alta_compat"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_auditoria.py"
+        patron: "alta_compat"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "contexto_zai/pipeline_archivos.py"
+        patron: "alta_compat"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc11_persistencia_atomica"
+        esperado: 1
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc11_wrapper_sin_escritura_directa"
+        esperado: 1
+  - id: C-12
+    decision: "BC-12 Correccion H3 aprobada por el Director (lo arreglamos): procesar_tarea_generacion retorna (False, \"\") en TODAS sus ramas de fallo y nunca un objeto en el slot booleano; py_compile PASS; desaparicion por construccion en v7.9 (la cascada persiste la pT y devuelve el booleano honesto)."
+    criterios:
+      - tipo: test_existente
+        objetivo: "contexto_zai/scripts/verify_v79.py"
+        patron: "test_bc12_h3_contrato_honesto"
+        esperado: 1
+  - id: C-13
+    decision: "BC-13 Reglas operativas de ubicacion (sesiones 31-32): toda entrega del agente se hace en raiz/Download del arbol visible (my-project/Download/, enmienda a NH6 ordenada por el Director); las pT no se escriben nunca en el disco del Director; regla registrada en worklog sesiones 31-32 y en el informe de conciliacion seccion 10 (BC-13)."
+    criterios:
+      - tipo: presencia
+        objetivo: "contexto_zai/worklog.md"
+        patron: "my-project/Download"
+        esperado: 1
+      - tipo: inventario
+        objetivo: "contexto_zai/Documentos"
+        patron: "spec_implementacion_v7.9.md"
+        esperado: 1

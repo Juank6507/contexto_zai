@@ -1544,104 +1544,27 @@ NO aceptes automáticamente. Si tienes dudas, rechaza con feedback claro.
 
     @staticmethod
     def _crear_pending_task(bundle: dict) -> None:
-        """v7.5 F3 (D9): persiste una pending_task con bundle completo.
+        """v7.9 F1.b (C-11): delegada en el módulo único ``pending_tasks.py``.
 
-        D9 del plan v7.5: el bundle de la pending_task incluye TODOS los
-        campos necesarios para que el agente CZAI (o el bucle D7) pueda
-        reintentar la tarea sin perder contexto:
-
-        - ``task_id``: identificador único.
-        - ``tipo``: tipo de tarea (``"enriquecer_bloque"``,
-          ``"generacion_texto"``, etc.).
-        - ``motivacion``: por qué se creó la pending_task (qué falló,
-          qué se intentó).
-        - ``contexto``: metadatos adicionales (filename, sección,
-          tema_actual, etc.).
-        - ``motivo_fallo``: motivo concreto del último fallo (feedback
-          del Crítico, error del LLM, etc.).
-        - ``datos_entrada``: prompt/inputs originales que se le dieron
-          al actuador.
-        - ``intentos``: número de intentos ya realizados (para que el
-          D7 sepa cuántas veces se reintentó).
-
-        Args:
-            bundle: Dict con los campos D9. Debe incluir al menos
-                ``task_id`` y ``datos_entrada``. Los demás se defaultean
-                si faltan. El campo opcional ``workspace_dir`` (o
-                ``contexto.workspace_dir``) indica dónde persistir; si
-                no aparece, se usa ``WORKSPACE_OUTPUT_DIR`` de config.
+        La creación de pT vive SOLO en ``PendingTasksStore`` (alta
+        validada — pT incompleta al nacer NO se persiste —, normalización
+        a v2.0 del bundle D9 vía ``alta_compat``, escritura atómica tmp +
+        ``os.replace``, lock ligero, idempotencia por ``task_id`` —
+        garantías H4 del spec v7.9 §4.4). Este wrapper de compatibilidad
+        conserva la firma v7.5 F3 (D9) para los llamadores existentes.
+        Absorción declarada por el plan v7.9 F1.b (zona quirúrgica
+        ``pipeline_w3.py:1546``); modelo de delegación:
+        ``pipeline_cascada.py:_persistir_pending_task_en_disco`` (F1.a).
         """
-        from contexto_zai.config import WORKSPACE_OUTPUT_DIR
+        from contexto_zai.pending_tasks import PendingTasksStore
 
-        # Resolver workspace_dir: explícito en bundle, en contexto, o default.
         workspace_dir = (
             bundle.get("workspace_dir")
             or (bundle.get("contexto") or {}).get("workspace_dir")
+            or (bundle.get("context") or {}).get("workspace_dir")
             or WORKSPACE_OUTPUT_DIR
         )
-        ws = Path(workspace_dir)
-        ws.mkdir(parents=True, exist_ok=True)
-        path = ws / "_pending_tasks.json"
-
-        # Construir el registro D9 con defaults.
-        task_id = bundle.get("task_id") or f"pending_{int(__import__('time').time())}"
-        registro = {
-            "task_id": task_id,
-            "tipo": bundle.get("tipo", "enriquecer_bloque"),
-            "motivacion": bundle.get("motivacion", ""),
-            "contexto": bundle.get("contexto", {}) or {},
-            "motivo_fallo": bundle.get("motivo_fallo", ""),
-            "datos_entrada": bundle.get("datos_entrada", {}),
-            "intentos": int(bundle.get("intentos", 0)),
-            # v7.5 F3 (D9): mantener compat con SubagentTask (purpose/prompt/context).
-            "purpose": bundle.get("purpose", "") or bundle.get("motivacion", ""),
-            "prompt": (
-                bundle.get("prompt", "")
-                or (bundle.get("datos_entrada", {}) or {}).get("prompt", "")
-            ),
-            "context": bundle.get("contexto", {}) or {},
-        }
-
-        # Idempotencia: si task_id ya existe, NO duplicar.
-        import json as _json_pt
-        data: dict = {"tasks": []}
-        if path.exists():
-            try:
-                data = _json_pt.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
-                    data = {"tasks": []}
-            except Exception as e:
-                logger.warning(
-                    "v7.5 F3: _pending_tasks.json corrupto, se reinicia: %s", e
-                )
-                data = {"tasks": []}
-        existing_ids = {
-            t.get("task_id", "")
-            for t in data["tasks"]
-            if isinstance(t, dict)
-        }
-        if task_id in existing_ids:
-            logger.info(
-                "v7.5 F3: pending_task %s ya persistida — idempotencia.", task_id,
-            )
-            return
-        data["tasks"].append(registro)
-        data["total"] = len(data["tasks"])
-        try:
-            path.write_text(
-                _json_pt.dumps(data, indent=2, ensure_ascii=False, default=str),
-                encoding="utf-8",
-            )
-            logger.info(
-                "v7.5 F3: pending_task %s persistida (tipo=%s, intentos=%d, "
-                "motivo_fallo=%s).",
-                task_id, registro["tipo"], registro["intentos"],
-                (registro["motivo_fallo"] or "(vacío)")[:80],
-            )
-        except Exception as e:
-            logger.warning(
-                "v7.5 F3: no se pudo escribir _pending_tasks.json: %s", e
-            )
+        PendingTasksStore(workspace_dir).alta_compat(bundle)
 
     @staticmethod
     def _resolver_pending_task(pending_task: dict) -> bool:
@@ -1975,6 +1898,10 @@ NO uses fences markdown. NO uses el placeholder ``El agente respondió al últim
 
 # v7.6 F6 (C-07.1): tabla de enrutamiento tipo → endpoint HTTP del módulo.
 # v7.7.1 T6: renombrados a endpoints semánticos (un solo endpoint por archivo).
+# v7.9 F5 (BC-07.3/BC-05.1): la tabla queda RELEGADA A CATÁLOGO DE CREACIÓN
+# para la auditoría (completa el campo ``endpoint`` de una pT al nacer). El
+# despacho en runtime usa EXCLUSIVAMENTE el CAMPO ``endpoint`` de la pT —
+# NO esta tabla (ver ``resolver_pending_tasks_via_endpoints_modulo``).
 TIPO_A_ENDPOINT_MODULO = {
     "archivo_recuperacion_00": "/generar-estado",
     "archivo_recuperacion_01": "/generar-indice",
@@ -1982,9 +1909,13 @@ TIPO_A_ENDPOINT_MODULO = {
     "archivo_recuperacion_03": "/generar-objetivo",
     "seccion_estado": "/generar-estado",
     "objetivo_proyecto": "/generar-objetivo",
-    # v7.6 F6: tipos no funcionales (resumen_bloque, header_bloque, etc.)
-    # se resuelven vía la cascada canónica (CicloW3._ciclo_w3). Aquí sólo
-    # se enrutan los tipos que tienen endpoint individual (C-05).
+    # v7.9 F4/F5 (C-05, BC-05.1): endpoints de bloques (antiguas tareas
+    # W1/W2 del worker), registrados en el catálogo de creación.
+    "resumen_bloque": "/generar-resumen-bloque",
+    "extract_bloque": "/generar-extract-bloque",
+    # Tipos sin endpoint individual (header_bloque, etc.) siguen
+    # resolviéndose vía la cascada canónica (CicloW3._ciclo_w3): sin
+    # entrada aquí → pT sin campo endpoint → no despacha por endpoint.
 }
 
 
@@ -2037,24 +1968,211 @@ def _invoke_module_endpoint(
         return {"error": f"endpoint {url} falló: {e}"}
 
 
+def _pt_esta_incompleta(pt) -> bool:
+    """v7.9 F5 (BC-07.1): ¿pT incompleta según el esquema v2.0?
+
+    Sólo PRESENCIA de ``CAMPOS_OBLIGATORIOS`` — la validación de valores
+    vive en el módulo único (``pending_tasks.py``). El W3 NO completa por
+    su cuenta: si falta algo, la cumplimentación se delega al ENDPOINT
+    (BC-07.2).
+    """
+    from contexto_zai.pending_tasks import CAMPOS_OBLIGATORIOS
+    if not isinstance(pt, dict):
+        return True
+    return any(c not in pt for c in CAMPOS_OBLIGATORIOS)
+
+
+def _pt_fresca_en_store(store, task_id: str):
+    """v7.9 F5 (H4.4/I-4): re-lee UNA pT fresca del disco (módulo único)."""
+    for t in store.leer().get("tasks", []):
+        if isinstance(t, dict) and t.get("task_id") == task_id:
+            return t
+    return None
+
+
+def _componer_prompt_critico(contenido: str, baremo: dict) -> str:
+    """v7.9 F5 (C-08): prompt del Crítico central — el baremo viaja como DATO.
+
+    El objeto ``baremo_aplicado`` de la pT (esquema §4.1) se traduce a
+    criterios explícitos; claves del baremo no contempladas aquí son
+    ignoradas por el prompt (el pre-filtro estático del endpoint ya
+    cubre longitud/secciones/prohibidos — BC-08.1).
+    """
+    baremo = dict(baremo or {})
+    criterios: list = []
+    if not baremo:
+        criterios.append(
+            "- Sin baremo en la pT: el contenido debe ser sustantivo, "
+            "coherente y sin placeholders."
+        )
+    else:
+        if baremo.get("min_len"):
+            criterios.append(
+                f"- Longitud mínima: {baremo['min_len']} caracteres."
+            )
+        if baremo.get("max_len"):
+            criterios.append(
+                f"- Longitud máxima: {baremo['max_len']} caracteres."
+            )
+        if baremo.get("oraciones_exactas"):
+            criterios.append(
+                f"- Exactamente {baremo['oraciones_exactas']} oraciones "
+                "(separadas por punto y seguido)."
+            )
+        for s in baremo.get("secciones") or []:
+            criterios.append(f"- Debe incluir la sección/marcador: {s!r}.")
+        for p in baremo.get("prohibidos") or []:
+            criterios.append(f"- Prohibido que contenga: {p!r}.")
+    return "\n".join([
+        "Eres el Crítico CENTRAL del sistema contexto_zai (v7.9, conciliación 3.1).",
+        "Evaluas el CONTENIDO generado contra el baremo aplicado (dato que viaja",
+        "en la tarea) y emites un veredicto. Devuelve EXCLUSIVAMENTE un JSON válido:",
+        '{"veredicto": "APROBADO" | "RECHAZADO", '
+        '"motivo": "<si rechaza: el ajuste concreto que falta>"}',
+        "",
+        "BAREMO APLICADO:",
+        *criterios,
+        "",
+        "CONTENIDO A EVALUAR:",
+        "<<<<<<<CONTENIDO",
+        str(contenido or ""),
+        ">>>>>>>CONTENIDO",
+    ])
+
+
+def _parsear_veredicto_critico(texto: str) -> tuple:
+    """v7.9 F5: parsea el veredicto JSON del Crítico (tolerante a fences).
+
+    Formato esperado: ``{"veredicto": "APROBADO"|"RECHAZADO", "motivo": ...}``.
+    Veredicto ilegible → rechazo conservador (nunca se acepta
+    automáticamente — precedencia v7.5 F3 D1).
+    """
+    import json as _json_ver
+    import re as _re_ver
+    limpio = _re_ver.sub(r"^```(?:json)?\s*", "", str(texto or "").strip(), flags=_re_ver.I)
+    limpio = _re_ver.sub(r"\s*```\s*$", "", limpio).strip()
+    try:
+        datos = _json_ver.loads(limpio)
+        if isinstance(datos, dict):
+            veredicto = str(datos.get("veredicto", "")).strip().upper()
+            motivo = str(datos.get("motivo", "") or "")
+            if "APROB" in veredicto or veredicto in ("OK", "PASA", "APPROVED"):
+                return True, ""
+            if "RECHAZ" in veredicto or veredicto in ("FALLA", "REJECTED"):
+                return False, motivo or "Crítico rechazó sin motivo"
+    except (ValueError, _json_ver.JSONDecodeError):
+        pass
+    # Fallback textual (compat LLM sin JSON estricto).
+    m_ver = _re_ver.search(r'"veredicto"\s*:\s*"([^"]+)"', texto or "", _re_ver.I)
+    if m_ver:
+        v = m_ver.group(1).upper()
+        if "APROB" in v or v in ("OK", "PASA"):
+            return True, ""
+        if "RECHAZ" in v or v in ("FALLA",):
+            m_mot = _re_ver.search(r'"motivo"\s*:\s*"([^"]*)"', texto or "", _re_ver.I)
+            return False, (m_mot.group(1) if m_mot else "Crítico rechazó sin motivo")
+    mayus = str(texto or "").strip().upper()
+    if "APROBADO" in mayus and "RECHAZADO" not in mayus:
+        return True, ""
+    if "RECHAZADO" in mayus:
+        return False, str(texto).strip()[:500]
+    return False, "veredicto del Crítico ilegible — rechazo conservador"
+
+
+def _critico_central_llm(
+    contenido: str,
+    baremo_aplicado: dict,
+    workspace_dir: "Path | str",
+    cascada=None,
+    contexto: Optional[dict] = None,
+) -> tuple:
+    """v7.9 F5 (conciliación 3.1, C-08/BC-08): Crítico CENTRAL ÚNICO.
+
+    UN crítico LLM llamado por la ÚNICA puerta
+    (``CascadaAccesoLLM.procesar_tarea_generacion`` — BC-03.1) que aplica
+    el objeto ``baremo_aplicado`` que viaja como dato en la pT (BC-08.2)
+    — NO un baremo propio. Es el único validador LLM de la resolución:
+    no existen críticos por endpoint (BC-08.4); el pre-filtro estático
+    barato vive en el endpoint y ya actuó ANTES (BC-08.1).
+
+    Returns:
+        (ok, motivo): ok=True → APROBADO; ok=False → RECHAZADO con el
+        motivo entregado por el Crítico. Fallo de la cascada → rechazo
+        conservador (no se acepta automáticamente, v7.5 F3 D1).
+    """
+    if cascada is None:
+        from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+        cascada = CascadaAccesoLLM(workspace_dir=workspace_dir)
+    prompt = _componer_prompt_critico(contenido, baremo_aplicado)
+    try:
+        ok_cascada, texto = cascada.procesar_tarea_generacion(
+            prompt=prompt,
+            contexto=dict(contexto or {}),
+            tipo_validador="critico_central",
+        )
+    except Exception as e:
+        logger.warning(
+            "v7.9 F5 (C-08): llamada LLM del Crítico falló (%s) — rechazando "
+            "(NO se acepta automáticamente).", e,
+        )
+        return False, f"Crítico: llamada LLM falló ({e}) — no se acepta automáticamente"
+    if not ok_cascada or not (texto or "").strip():
+        logger.warning(
+            "v7.9 F5 (C-08): la cascada no completó el veredicto (ok=%s) — "
+            "rechazando (NO se acepta automáticamente).", ok_cascada,
+        )
+        return False, (
+            "Crítico: la cascada no completó el veredicto — no se acepta "
+            "automáticamente"
+        )
+    return _parsear_veredicto_critico(texto)
+
+
 def resolver_pending_tasks_via_endpoints_modulo(
     pending_tasks: list,
     workspace_dir: "Path | str",
     base_url: str = "http://localhost:8088",
 ) -> list:
-    """v7.6 F6 (C-07.2): resuelve pending_tasks invocando endpoints de módulos.
+    """v7.9 F5: despacho W3 #1/#2 como ORQUESTADOR de pT (C-07/BC-07, C-08/BC-08, BC-10).
 
-    Recibe ``pending_tasks`` (lista de ``SubagentTask`` con campo ``tipo``)
-    y despacha cada una al endpoint HTTP del módulo responsable (según
-    ``TIPO_A_ENDPOINT_MODULO``). Las pending_tasks resueltas (el endpoint
-    devuelve ``success=True``) se devuelven en la lista de resueltas. Las
-    no resueltas se omiten (el llamador las mantiene en ``result.pending_tasks``).
+    Evolución de la v7.6 F6 (despacho por tabla) a orquestador v7.9
+    (spec §3.6, conciliación 3.1). Por cada pT:
+
+    1. **pT frescas del disco SIEMPRE** (módulo único, H4.4/I-4). Las
+       tareas en memoria (``SubagentTask`` del resultado) se dan de alta
+       vía el módulo único (creación — F1.b) y su campo ``endpoint``
+       ausente se completa desde el CATÁLOGO de creación
+       (``TIPO_A_ENDPOINT_MODULO`` — relegado a auditoría).
+    2. **Orden de resolución**: ``PendingTasksStore.orden_resolucion()``
+       (BC-10.2/10.3/10.4 — rechazadas primero, ascendente por ``orden``
+       canónico, FIFO por ``creada_en``; terminales/agotadas excluidas).
+       Resolución estrictamente secuencial.
+    3. **Completitud** (paso 1 del ciclo, BC-07.1): pT incompleta → la
+       cumplimenta el ENDPOINT declarado (BC-07.2); el W3 NO completa por
+       su cuenta. La pT cumplimentada queda persistida en disco.
+    4. **Invocación por el CAMPO ``endpoint``** de la pT (BC-07.3) — la
+       tabla ``TIPO_A_ENDPOINT_MODULO`` NO despacha en runtime.
+    5. **Pre-filtro estático del endpoint** ya actuó DENTRO del endpoint,
+       ANTES del crítico central (BC-08.1).
+    6. **Crítico CENTRAL ÚNICO vía cascada** (``_critico_central_llm``)
+       aplicando ``baremo_aplicado`` de la pT (BC-08.1/08.2). Pasa →
+       ``resuelta`` (+ ``resuelta_por`` del nivel resolutor cuando el
+       endpoint lo reporta). Rechaza → ``rechazada`` persistida en el
+       mismo ciclo con ``porque_rechazada``+``iteracion``
+       +``feedback_historial``; si ``iteracion < max_iter`` re-invoca el
+       endpoint CON el feedback; si agota → ``fallida`` sin re-entrada
+       (BC-08.3, MAX_ITER=5 del esquema). Todas las transiciones
+       persisten inmediatamente (H4.3) vía el módulo único.
+    7. **N3-terminal**: pT con ``contexto.terminacion == "n3_terminal"``
+       NO re-entra al bucle endpoint→Crítico (BC-09.1, 0 iteraciones
+       adicionales).
 
     NO se toca ``_ciclo_w3`` (factor 6). Esta función es el punto de
     entrada que el W3 #1 (paso 4) y el W3 #2 (paso 7) invocan.
 
     Args:
-        pending_tasks: Lista de ``SubagentTask`` con campo ``tipo``.
+        pending_tasks: Lista de ``SubagentTask`` (compat llamador; la
+            fuente de verdad es el disco).
         workspace_dir: Directorio del workspace.
         base_url: URL base del daemon.
 
@@ -2062,31 +2180,217 @@ def resolver_pending_tasks_via_endpoints_modulo(
         Lista de pending_tasks resueltas (el llamador las elimina de
         ``result.pending_tasks``).
     """
-    if not pending_tasks:
-        return []
-    resueltas = []
-    for task in pending_tasks:
-        tipo = getattr(task, "tipo", "") or ""
-        endpoint = TIPO_A_ENDPOINT_MODULO.get(tipo)
-        if not endpoint:
-            # Sin endpoint individual — la tarea sigue pendiente.
-            continue
-        payload = {
-            "workspace_dir": str(workspace_dir),
-            "chat_id": (getattr(task, "context", {}) or {}).get("chat_id", "") or "",
-        }
-        resp = _invoke_module_endpoint(endpoint, payload, base_url=base_url)
-        if isinstance(resp, dict) and resp.get("success"):
-            resueltas.append(task)
-            logger.info(
-                "v7.6 F6 (C-07): pending_task %s resuelta vía endpoint %s",
-                getattr(task, "task_id", "?"), endpoint,
-            )
-        else:
+    from contexto_zai.pending_tasks import PendingTasksStore
+
+    store = PendingTasksStore(workspace_dir)
+
+    # (1) Creación vía módulo único: tareas en memoria -> saco v2.0 en
+    # disco (idempotente por task_id). El catálogo completa el campo
+    # ``endpoint`` ausente en la CREACIÓN (auditoría) — no en runtime.
+    for task in (pending_tasks or []):
+        try:
+            task_id = getattr(task, "task_id", "") or ""
+            if not task_id and isinstance(task, dict):
+                task_id = task.get("task_id", "")
+            if not task_id:
+                continue
+            if isinstance(task, dict):
+                registro = dict(task)
+            else:
+                registro = {
+                    "task_id": task_id,
+                    "tipo": getattr(task, "tipo", "") or "",
+                    "purpose": getattr(task, "purpose", "") or "",
+                    "prompt": getattr(task, "prompt", "") or "",
+                    "context": getattr(task, "context", {}) or {},
+                }
+                dump = getattr(task, "model_dump", None) or getattr(task, "dict", None)
+                if callable(dump):
+                    try:
+                        registro.update(dump() or {})
+                    except Exception:
+                        pass
+            if not registro.get("endpoint"):
+                registro["endpoint"] = TIPO_A_ENDPOINT_MODULO.get(
+                    registro.get("tipo", ""), "",
+                )
+            store.alta_compat(registro)
+        except Exception as e:
             logger.warning(
-                "v7.6 F6 (C-07): endpoint %s no resolvió pending_task %s: %s",
-                endpoint, getattr(task, "task_id", "?"), resp,
+                "v7.9 F5: no se pudo dar de alta pT en el módulo único: %s", e,
             )
+
+    # (2) Orden de resolución del módulo único (leer fresco del disco).
+    ordenadas = store.orden_resolucion()
+    resueltas: list = []
+    ids_en_memoria = {
+        getattr(t, "task_id", "") for t in (pending_tasks or [])
+    }
+    cascada_critico = None  # única instancia para el Crítico central
+    for pt in ordenadas:
+        tid = str(pt.get("task_id", "") or "")
+        if not tid:
+            continue
+        # (7) N3-terminal: sin re-entrada al bucle endpoint→Crítico (BC-09.1).
+        if (pt.get("contexto") or {}).get("terminacion") == "n3_terminal":
+            logger.info(
+                "v7.9 F5 (BC-09.1): pT %s N3-terminal — no re-entra al bucle.", tid,
+            )
+            continue
+        # (4) Invocación por el CAMPO ``endpoint`` de la pT (BC-07.3).
+        endpoint = str(pt.get("endpoint", "") or "")
+        if not endpoint:
+            # Tipos sin endpoint individual: los resuelve la cascada
+            # canónica (_ciclo_w3) — igual que v7.6 (no despacha aquí).
+            continue
+        try:
+            # (3) Completitud: pT incompleta → la cumplimenta el ENDPOINT
+            # (BC-07.2) y queda persistida en disco; re-lectura fresca.
+            if _pt_esta_incompleta(pt):
+                resp_fill = _invoke_module_endpoint(
+                    endpoint,
+                    {"workspace_dir": str(workspace_dir), "pending_task": pt},
+                    base_url=base_url,
+                    timeout=60.0,
+                )
+                if not (isinstance(resp_fill, dict) and resp_fill.get("success")):
+                    logger.warning(
+                        "v7.9 F5 (BC-07.2): endpoint %s no cumplimentó la pT "
+                        "incompleta %s: %s — re-entra en la próxima pasada.",
+                        endpoint, tid, resp_fill,
+                    )
+                    continue
+                pt = _pt_fresca_en_store(store, tid) or pt
+
+            store.transicionar(tid, "en_progreso")
+            pt = _pt_fresca_en_store(store, tid) or pt
+            max_iter = int(pt.get("max_iter", 5) or 5)
+            it = max(int(pt.get("iteracion", 1) or 1), 1)
+            feedback = str(pt.get("porque_rechazada", "") or "")
+            resuelta = False
+            interrumpida = False
+            while it <= max_iter:
+                # (4) Invocar el endpoint declarado; el pre-filtro estático
+                # del endpoint actúa DENTRO (antes del crítico — BC-08.1).
+                payload = {
+                    "workspace_dir": str(workspace_dir),
+                    "pending_task": pt,
+                    "feedback_critico": feedback,
+                    "iteracion": it,
+                    "chat_id": (pt.get("contexto") or {}).get("chat_id", "") or "",
+                }
+                resp = _invoke_module_endpoint(
+                    endpoint, payload, base_url=base_url, timeout=180.0,
+                )
+                if isinstance(resp, dict) and "error" in resp and "success" not in resp:
+                    # Fallo de TRANSPORTE (daemon no disponible — ``_invoke_
+                    # module_endpoint`` devuelve {"error": ...} sin verdicto):
+                    # NO consume iteración (no es un rechazo del Crítico, spec
+                    # §4.3) — la pT queda ``en_progreso`` persistida y re-entra
+                    # en la próxima pasada (H4.4/I-4; comportamiento v7.8).
+                    logger.warning(
+                        "v7.9 F5: endpoint %s no disponible para pT %s (%s) — "
+                        "queda en_progreso, re-entra en la próxima pasada.",
+                        endpoint, tid, resp.get("error"),
+                    )
+                    interrumpida = True
+                    break
+                if not (isinstance(resp, dict) and resp.get("success")):
+                    motivo = (
+                        f"endpoint {endpoint} falló: "
+                        + str(resp.get("error") if isinstance(resp, dict) else resp)
+                    )
+                    ok_crit = False
+                elif resp.get("prefiltro_ok") is False:
+                    motivo = (
+                        "pre-filtro del endpoint: "
+                        + str(resp.get("prefiltro_motivo") or "rechazo estático")
+                    )
+                    ok_crit = False
+                elif resp.get("critico_aplicado"):
+                    # El Crítico central único ya aplicó el baremo de esta
+                    # pT dentro del módulo único de crítico (misma pT, mismo
+                    # baremo — BC-08.1/08.2): no se re-invoca.
+                    ok_crit, motivo = True, ""
+                else:
+                    contenido = str(resp.get("contenido", "") or "")
+                    if not contenido.strip():
+                        motivo = "endpoint sin contenido a validar"
+                        ok_crit = False
+                    else:
+                        # (6) Crítico CENTRAL ÚNICO vía cascada (BC-08).
+                        if cascada_critico is None:
+                            from contexto_zai.pipeline_cascada import CascadaAccesoLLM
+                            cascada_critico = CascadaAccesoLLM(
+                                workspace_dir=workspace_dir,
+                            )
+                        ok_crit, motivo = _critico_central_llm(
+                            contenido,
+                            pt.get("baremo_aplicado") or {},
+                            workspace_dir,
+                            cascada=cascada_critico,
+                            contexto={
+                                "workspace_dir": str(workspace_dir),
+                                "endpoint": endpoint,
+                                "task_id": tid,
+                            },
+                        )
+                if ok_crit:
+                    nivel = str(resp.get("resuelta_por", "") or "") if isinstance(resp, dict) else ""
+                    store.transicionar(
+                        tid, "resuelta",
+                        campos={"resuelta_por": nivel or None, "iteracion": it},
+                    )
+                    logger.info(
+                        "v7.9 F5 (BC-08): pT %s RESUELTA (endpoint %s, "
+                        "iteracion=%d, resuelta_por=%r).",
+                        tid, endpoint, it, nivel or None,
+                    )
+                    resuelta = True
+                    break
+                # Rechazo persistido EN EL MISMO CICLO (BC-08.3/H4.3).
+                historial = list(pt.get("feedback_historial") or []) + [
+                    {"iteracion": it, "motivo": motivo},
+                ]
+                store.transicionar(
+                    tid, "rechazada",
+                    campos={
+                        "porque_rechazada": motivo,
+                        "iteracion": it,
+                        "feedback_historial": historial,
+                    },
+                )
+                logger.warning(
+                    "v7.9 F5 (BC-08.3): pT %s RECHAZADA (iteracion=%d/%d): %s",
+                    tid, it, max_iter, motivo,
+                )
+                if it < max_iter:
+                    # Re-invocación CON el feedback incluido.
+                    feedback = motivo
+                    it += 1
+                    store.transicionar(tid, "en_progreso")
+                    pt = _pt_fresca_en_store(store, tid) or pt
+                    continue
+                # Agotada (iteracion == max_iter) → fallida sin re-entrada.
+                store.transicionar(
+                    tid, "fallida",
+                    campos={"porque_rechazada": motivo, "iteracion": it},
+                )
+                logger.error(
+                    "v7.9 F5: pT %s agotó max_iter=%d — fallida sin re-entrada.",
+                    tid, max_iter,
+                )
+                break
+            if resuelta and tid in ids_en_memoria:
+                for task in (pending_tasks or []):
+                    if getattr(task, "task_id", "") == tid:
+                        resueltas.append(task)
+                        break
+        except Exception as e:
+            logger.warning(
+                "v7.9 F5: resolución de pT %s interrumpida: %s", tid, e,
+            )
+            continue
     return resueltas
 
 
@@ -2100,17 +2404,30 @@ CicloW3._resolver_pending_tasks_via_endpoints = staticmethod(
 
 
 # ============================================================
-# v7.7.1 T8 — CicloCriticoEndpoint: bucle Crítico→endpoint→rechazo→log.
+# v7.9 F5 — CicloCriticoEndpoint: bucle endpoint→pre-filtro→Crítico
+# central LLM→rechazo→log (evolución de v7.7.1 T8, conciliación 3.1).
 # ------------------------------------------------------------
-# El W3 invoca al endpoint, el endpoint genera la tarea (contenido del
-# archivo), el Crítico (invocando la cascada) revisa lo generado. Si no
-# sirve, devuelve rechazo con feedback. El endpoint recibe el rechazo,
-# modifica el prompt con el feedback del Crítico, y regenera. Bucle hasta
-# aprobar o agotar intentos (MAX_ITER=3). Todo el ciclo queda en el log.
+# El W3 (despacho orquestador v7.9) invoca al endpoint; el endpoint
+# genera el contenido y aplica SU pre-filtro estático barato; el Crítico
+# CENTRAL ÚNICO (``_critico_central_llm``, vía cascada) aplica el baremo
+# de la pT (``baremo_aplicado`` — dato). Si rechaza, el motivo del
+# Crítico vuelve al endpoint como feedback y se regenera. Bucle hasta
+# aprobar o agotar intentos (MAX_ITER=3 conservado). El rechazo de nivel
+# pT (porque_rechazada + iteracion + feedback_historial, max_iter=5) lo
+# persiste el despacho orquestador vía el módulo único (BC-08.3).
 # ============================================================
 
-class _CriticoEndpoint:
-    """v7.7.1 T8: Crítico que valida el contenido generado por un endpoint."""
+class _PreFiltroEstatico:
+    """v7.9 F5 (BC-08.1/BC-08.4): PRE-FILTRO estático barato del endpoint.
+
+    Evolución de ``_CriticoEndpoint`` (v7.7.1 T8): la validación estática
+    barata (longitud, secciones, prohibidos) queda como PRE-FILTRO que
+    actúa ANTES del Crítico central. NO es un crítico por endpoint
+    (BC-08.4): el único crítico LLM es ``_critico_central_llm`` vía
+    cascada, que aplica el ``baremo_aplicado`` de la pT. Sus tablas de
+    configuración son DATO (pueden servir de baremo de respaldo cuando
+    una pT vieja viaja sin ``baremo_aplicado``).
+    """
 
     VALIDADORES = {
         "estado": {
@@ -2152,7 +2469,7 @@ class _CriticoEndpoint:
             Tupla (ok, feedback). Si ok=True, feedback="". Si ok=False,
             feedback describe qué falló (para que el endpoint regenere).
         """
-        config = _CriticoEndpoint.VALIDADORES.get(tipo_validador, {})
+        config = _PreFiltroEstatico.VALIDADORES.get(tipo_validador, {})
         if not config:
             return True, ""  # sin validador → aceptar
         if not contenido or not contenido.strip():
@@ -2182,14 +2499,23 @@ class _CriticoEndpoint:
 
 
 class CicloCriticoEndpoint:
-    """v7.7.1 T8: bucle Crítico→endpoint→rechazo→log.
+    """v7.9 F5 (conciliación 3.1, C-08/BC-08): bucle endpoint→pre-filtro→
+    Crítico central LLM→rechazo→log.
 
-    Flujo:
-    1. Invoca el endpoint interno (genera el archivo y devuelve contenido).
-    2. El Crítico valida el contenido.
-    3. Si rechaza, pasa feedback al endpoint y reintenta.
-    4. Bucle hasta aprobar o agotar MAX_ITER.
-    5. Todo el ciclo queda en el log con marcas v7.7.1 T8.
+    Evolución de v7.7.1 T8 (crítico estático) a crítico LLM vía cascada:
+
+    Flujo por intento (MAX_ITER=3 conservado — factor 6):
+    1. Invoca el endpoint (genera el archivo y devuelve contenido).
+    2. PRE-FILTRO estático barato (``_PreFiltroEstatico`` — BC-08.1): el
+       rechazo estático actúa ANTES del crítico y no consume LLM.
+    3. Crítico CENTRAL ÚNICO vía cascada (``_critico_central_llm``),
+       aplicando el objeto ``baremo_aplicado`` que viaja en la pT del
+       payload (BC-08.2); sin pT/baremo usa la tabla de pre-filtro como
+       baremo de respaldo (dato). Si rechaza, el motivo del Crítico pasa
+       como feedback al endpoint y se regenera.
+    4. Bucle hasta aprobar o agotar MAX_ITER=3 (interface v7.7.1 T8
+       conservada; el rechazo/iteracion de nivel pT lo gestiona el
+       despacho orquestador v7.9 con max_iter de la pT).
     """
 
     MAX_ITER = 3
@@ -2201,23 +2527,34 @@ class CicloCriticoEndpoint:
         workspace_dir: str,
         tipo_validador: str,
         base_url: str = "http://localhost:8088",
+        baremo_aplicado: Optional[dict] = None,
     ) -> dict:
-        """Ejecuta el bucle Crítico→endpoint→rechazo.
+        """Ejecuta el bucle endpoint→pre-filtro→Crítico central→rechazo.
 
         Args:
             endpoint_path: Endpoint interno que genera el archivo (ej. /generar-objetivo-interno).
-            payload: Dict con workspace_dir y feedback_critico (opcional).
+            payload: Dict con workspace_dir y feedback_critico (opcional);
+                si incluye ``pending_task``, su ``baremo_aplicado`` es el
+                baremo que el Crítico central aplica (BC-08.2).
             workspace_dir: Directorio del workspace.
             tipo_validador: Tipo de validador (estado, indice, decisiones, objetivo).
             base_url: URL base del daemon.
+            baremo_aplicado: baremo explícito (opcional; precede al de la
+                pT y al de respaldo del pre-filtro).
 
         Returns:
-            Dict con success, intentos, feedback_ultimo (si rechazado).
+            Dict con success, intentos, feedback_ultimo (si rechazado),
+            ``critico_aplicado`` (True si el Crítico central aprobó) y
+            ``resuelta_por`` (nivel reportado por el endpoint, si lo da).
         """
+        # BC-08.2: el baremo es DATO que viaja en la pT del payload; la
+        # tabla del pre-filtro es sólo respaldo para pT viejas sin baremo.
+        _pt = payload.get("pending_task") if isinstance(payload.get("pending_task"), dict) else {}
+        _baremo = dict(baremo_aplicado or _pt.get("baremo_aplicado") or _PreFiltroEstatico.VALIDADORES.get(tipo_validador, {}))
         _feedback = payload.get("feedback_critico", "") or ""
         for _intento in range(1, CicloCriticoEndpoint.MAX_ITER + 1):
             logger.info(
-                "v7.7.1 T8: intento %d/%d — invocando endpoint %s (feedback=%s)",
+                "v7.9 F5: intento %d/%d — invocando endpoint %s (feedback=%s)",
                 _intento, CicloCriticoEndpoint.MAX_ITER, endpoint_path,
                 (_feedback[:80] + "...") if len(_feedback) > 80 else _feedback,
             )
@@ -2228,33 +2565,57 @@ class CicloCriticoEndpoint:
             resp = _invoke_module_endpoint(endpoint_path, _payload_iter, base_url=base_url, timeout=120.0)
             if not isinstance(resp, dict) or not resp.get("success"):
                 logger.warning(
-                    "v7.7.1 T8: intento %d — endpoint %s falló: %s",
+                    "v7.9 F5: intento %d — endpoint %s falló: %s",
                     _intento, endpoint_path, resp.get("error", "(sin detalle)") if isinstance(resp, dict) else resp,
                 )
                 return {"success": False, "error": f"endpoint falló en intento {_intento}", "intentos": _intento}
-            # 2. Crítico valida el contenido.
             contenido = resp.get("contenido", "")
-            ok, feedback = _CriticoEndpoint.validar(contenido, tipo_validador)
-            if ok:
+            # 2. PRE-FILTRO estático barato (BC-08.1 — ANTES del crítico).
+            ok, feedback = _PreFiltroEstatico.validar(contenido, tipo_validador)
+            if not ok:
+                logger.warning(
+                    "v7.9 F5: intento %d — pre-filtro RECHAZO (sin LLM): %s",
+                    _intento, feedback,
+                )
+                _feedback = feedback
+                continue
+            # 3. Crítico CENTRAL ÚNICO vía cascada (BC-08.1/08.2).
+            ok_critico, motivo = _critico_central_llm(
+                contenido, _baremo, workspace_dir,
+                contexto={
+                    "workspace_dir": workspace_dir,
+                    "endpoint": endpoint_path,
+                    "tipo_validador": tipo_validador,
+                },
+            )
+            if ok_critico:
                 logger.info(
-                    "v7.7.1 T8: intento %d — Crítico OK (aprobado). Archivo: %s",
+                    "v7.9 F5: intento %d — Crítico central APROBÓ. Archivo: %s",
                     _intento, resp.get("archivo", "?"),
                 )
-                return {"success": True, "intentos": _intento, "archivo": resp.get("archivo", "")}
-            # 3. Rechazo — loguear y preparar feedback para siguiente intento.
+                return {
+                    "success": True,
+                    "intentos": _intento,
+                    "archivo": resp.get("archivo", ""),
+                    "critico_aplicado": True,
+                    "resuelta_por": resp.get("resuelta_por", ""),
+                }
+            # 4. Rechazo del Crítico — el motivo pasa como feedback.
             logger.warning(
-                "v7.7.1 T8: intento %d — Crítico RECHAZO: %s",
-                _intento, feedback,
+                "v7.9 F5: intento %d — Crítico central RECHAZO: %s",
+                _intento, motivo,
             )
-            _feedback = feedback
-        # 4. Agotado MAX_ITER.
+            _feedback = motivo
+        # 5. Agotado MAX_ITER (la pT, si la hay, la marca fallida el
+        #    despacho orquestador — aquí sólo se reporta).
         logger.error(
-            "v7.7.1 T8: agotados %d intentos — Crítico rechazó. Último feedback: %s",
+            "v7.9 F5: agotados %d intentos — Crítico central rechazó. "
+            "Último feedback: %s",
             CicloCriticoEndpoint.MAX_ITER, _feedback,
         )
         return {
             "success": False,
-            "error": f"Crítico rechazó tras {CicloCriticoEndpoint.MAX_ITER} intentos",
+            "error": f"Crítico central rechazó tras {CicloCriticoEndpoint.MAX_ITER} intentos",
             "intentos": CicloCriticoEndpoint.MAX_ITER,
             "feedback_ultimo": _feedback,
         }

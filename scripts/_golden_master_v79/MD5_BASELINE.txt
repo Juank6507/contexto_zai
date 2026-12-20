@@ -1,0 +1,6 @@
+e5c25253d753f0c929f9b4c7019410e9  pipeline_cascada.py
+1c8d4d4e6e5c51ae09ce1e90feee7d88  pipeline_w3.py
+9e40bb26b160023b7205a905199d32b3  config.py
+d7a8ea8335afee926f7d5b22cf2e002f  mini-services/worker-cascade/index.ts
+a03fd0f1a7362a3b34927e58caf70248  mini-services/pipeline-daemon/index.py
+3a3dad39d9e2d61b5ea2da6ae3b2217d  mini-services/worker-cascade/cli.ts

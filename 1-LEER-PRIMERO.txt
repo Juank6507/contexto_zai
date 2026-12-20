@@ -1,9 +1,38 @@
 ============================================================
-  CZAI v7.8 — ThreadingHTTPServer + Caso 4 terminal + 00/03 sin placeholders
+  CZAI v7.9 — Model Broker N0 + cascada plugins + worker mecánico
+  + ciclo W3 orquestador + pT v2.0 con persistencia atómica
 ============================================================
 
-Este zip contiene la entrega COMPLETA de CZAI v7.8 (CORREGIDO).
+Este zip contiene la entrega COMPLETA de CZAI v7.9.
 No necesitas nada más. Todo está adentro.
+
+>>> NUEVO v7.9 (2026-12-20): ciclo DCEPI completo (E/P/I por subagentes,
+    Crítico independiente 55/55 PASS):
+    - N0: endpoint del Model Broker como primer nivel de la cascada,
+      con degeneración secuencial N0->N1->N2->N3 sin reintentos
+      (config por plugins CZAI_PLUGIN_MB_*, sin nombres de plataforma
+      en la ruta de ejecución).
+    - Worker bun = ejecutor mecánico N1 (POST /generate en el 8090;
+      sus tareas migraron a los endpoints /generar-resumen-bloque y
+      /generar-extract-bloque del daemon 8088).
+    - Ciclo W3 orquestador: completitud por endpoint, invocación por
+      el campo endpoint de la pT, Crítico central único vía cascada
+      con el baremo que viaja en la pT (baremo_aplicado), rechazo
+      persistido con porque_rechazada + iteracion, regla N3-terminal.
+    - pT v2.0: módulo único de persistencia pending_tasks.py
+      (escritura atómica tmp+os.replace, lock, transiciones
+      inmediatas, disco = única fuente de verdad, en el sandbox).
+    - H3 corregido (contrato honesto). Verificador portable incluido:
+      scripts/verify_v79.py (55/55 PASS, python -I, sin dependencias).
+    Correcciones v7.8 conservadas (historia, más abajo).
+
+>>> COMO VALIDAR ESTA ENTREGA (Windows): ejecuta update_czai.ps1 con su
+    sentencia de lanzamiento (abajo del todo de este archivo en la
+    entrega v7.8 sigue valiendo el mecanismo; el script valida el
+    manifiesto SHA256 con umbral cero, descomprime, ejecuta las
+    sentencias de prueba v7.8+v7.9 incluido scripts/verify_v79.py,
+    y solo si pasa 100% aplica la entrega y ofrece commit+push).
+
 
 >>> CORRECCION v7.8 (2026-12-16): esta entrega corrige los 2 items C4 que el
     verificador rechazo en el v7.8 original (PROBLEMA_ENTREGA_contexto_zai_v7.8.txt):
@@ -137,18 +166,19 @@ bloques, chat_id 1587a945-1eb0-405a-ad0f-d9a00fa9ae6c):
   CÓMO APLICAR LA ENTREGA (Director)
 ------------------------------------------------------------
 
-1. Descarga contexto_zai_v7.8.zip a Descargas de Windows.
+1. Descarga contexto_zai_v7.9.zip a Descargas de Windows.
 2. Ejecuta update_czai.ps1 en PowerShell (doble click o
    `powershell -ExecutionPolicy Bypass -File update_czai.ps1`).
 3. El script hace los 12 pasos del Director automáticamente:
    - Detecta el zip y el repo local (C:\Python\Proyectos\contexto_zai)
    - Limpia el repo local (conservando .git)
    - Descomprime el zip
-   - Ejecuta las pruebas C1-C8 + 10 tests nuevos v7.8
+   - Ejecuta las pruebas C1-C8 + tests v7.8 (conservados) + 10 tests v7.9
+     + el verificador portable scripts/verify_v79.py (55/55)
    - Si todo pasa (umbral cero): git commit + push a GitHub
-   - Genera VEREDICTO_ENTREGA_contexto_zai_v7.8.json y
-     DIFF_ENTREGA_contexto_zai_v7.8.txt en Descargas
-4. Si algo falla: el script emite PROBLEMA_ENTREGA_contexto_zai_v7.8.txt
+   - Genera VEREDICTO_ENTREGA_contexto_zai_v7.9.json y
+     DIFF_ENTREGA_contexto_zai_v7.9.txt en Descargas
+4. Si algo falla: el script emite PROBLEMA_ENTREGA_contexto_zai_v7.9.txt
    con el detalle. La entrega NO se aplica (umbral cero).
 
 ------------------------------------------------------------
