@@ -987,12 +987,16 @@ def test_bc11_persistencia_atomica() -> tuple:
         )
     )
     ok = intacto
+    # v7.9-r4 fix (sesion 37): el campo de reemplazo multi-linea era sintaxis
+    # solo-3.12 (PEP 701) y producia SyntaxError en Python < 3.12 del Director
+    # (sentencia 45, C4). Expresion precomputada + texto ASCII: compatible >= 3.8.
+    pt2_ausente = all(
+        t['task_id'] != 'bc11_b' for t in json.loads(
+            despues.decode('utf-8'))['tasks'])
     ev = (
         f"alta pt1 -> JSON valido ({len(antes)} bytes); os.replace lanzando -> "
         f"excepcion capturada={cortado}; fichero original INTACTO (bytes "
-        f"idénticos={antes == despues}, pt2 ausente={all(
-            t['task_id'] != 'bc11_b' for t in json.loads(
-                despues.decode('utf-8'))['tasks'])}, tmps residuales="
+        f"identicos={antes == despues}, pt2 ausente={pt2_ausente}, tmps residuales="
         f"{len(tmp_restantes)})"
     )
     return ok, ev

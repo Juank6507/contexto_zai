@@ -112,7 +112,7 @@ $SentenciasPrueba = @(
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, PROMPT_D4_RESTRICCIONES, PROMPT_A3_ERRORES, PROMPT_A4_INSTRUCCIONES; assert CicloW3.ejecutar_subagente_generacion; assert CicloW3._validar_objetivo_critico; assert CicloW3._validar_d4_critico; assert CicloW3._validar_a3_critico; assert CicloW3._validar_a4_critico; print('OK v7.1.1 F5.3/F6.2')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; assert callable(despachar_por_tipo); print('OK v7.1.1 AUD.4')`"",
     "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; assert AuditorWorkspace.auditar_completitud; print('OK v7.1.1 AUD.1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_auditoria import AuditorWorkspace; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert '_pending_tasks.json' in src; assert 'updated_at' in src; print('OK v7.1.1 B2/B7')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import inspect; import contexto_zai.pending_tasks as pt; from contexto_zai.pipeline_auditoria import AuditorWorkspace; from contexto_zai.pending_tasks import PendingTasksStore; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert 'alta_compat' in src; assert '_pending_tasks.json' in inspect.getsource(pt) and 'updated_at' in inspect.getsource(PendingTasksStore._escribir_atomica); print('OK v7.1.1 B2/B7 (v7.9: store unico atomico)')`"",
     "cd /d $RutaLocalProyecto && python -c `"import os, sys; assert not os.path.isfile('generation/placeholder_replacer.py'); print('OK C-17 check 1')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') if 'tests' not in str(p) and any(t in p.read_text(encoding='utf-8',errors='ignore') for t in ('_reemplazar_placeholders_objetivo','placeholder_replacer','PlaceholderReplacer'))); assert n==0, n; print('OK C-17 check 2')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') for m in ('__MODELO_AGENTE__','__DIRECTOR__','__EMAIL__','__ACTA_NACIMIENTO__') if m in p.read_text(encoding='utf-8',errors='ignore')); assert n==0, n; print('OK C-17 check 3')`"",
@@ -160,7 +160,8 @@ $TestsE2E = @(
 
 # (c) Condiciones previas (I.3.c): cada comando debe terminar en exit 0 para cumplir
 $CondicionesPrevias = @(
-    "python --version"
+    "python --version",
+    "cd /d $RutaLocalProyecto && python -c `"import sys; assert sys.version_info >= (3, 9), 'Python >= 3.9 requerido; actual: ' + sys.version; print('OK python', sys.version.split()[0])`""
 )
 
 # Lo no automatizable queda senalado y escala (R5): cada item con su razon y quien lo valida
@@ -266,7 +267,7 @@ function Test-Precondiciones {
     foreach ($cmd in $CondicionesPrevias) {
         $i++
         try {
-            $out = & cmd.exe /c $cmd 2>&1
+            $out = & cmd.exe /c ($cmd + " 2>&1")
             if ($LASTEXITCODE -ne 0) { $fallos += "C3: precondicion $i fallo ($cmd): $out" }
         } catch {
             $fallos += "C3: precondicion $i lanzo error ($cmd): $_"
@@ -297,7 +298,7 @@ function Test-Funcionamiento {
     foreach ($cmd in $SentenciasPrueba) {
         $i++
         try {
-            $out = & cmd.exe /c $cmd 2>&1
+            $out = & cmd.exe /c ($cmd + " 2>&1")
             if ($LASTEXITCODE -ne 0) { $fallos += "C4: sentencia de prueba $i fallo ($cmd): $out" }
         } catch {
             $fallos += "C4: sentencia de prueba $i lanzo error ($cmd): $_"
@@ -308,7 +309,7 @@ function Test-Funcionamiento {
     foreach ($cmd in $TestsE2E) {
         $j++
         try {
-            $out = & cmd.exe /c $cmd 2>&1
+            $out = & cmd.exe /c ($cmd + " 2>&1")
             if ($LASTEXITCODE -ne 0) { $fallos += "C4: test E2E $j fallo ($cmd): $out" }
         } catch {
             $fallos += "C4: test E2E $j lanzo error ($cmd): $_"
