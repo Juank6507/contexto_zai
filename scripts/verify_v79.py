@@ -369,10 +369,36 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
     contenido_stub = "TEXTO_STUB_N0_RESUELVE_EN_EL_PRIMER_NIVEL"
     llamadas = {"N1": 0, "N2": 0}
     hits = {"health": 0, "completions": 0}
+    # r7 (sesion 40): medicion honesta del lado del STUB.
+    drenado = {"bytes": 0, "post": 0}
 
     class _StubMB(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:
             pass
+
+        def _drenar_peticion(self) -> None:
+            # r7 (sesion 40) -- ANTI-RST, causa raiz del fallo r6-C4-s45.
+            # Si el handler responde y cierra el socket SIN leer el cuerpo de
+            # la peticion recibida, el SO envia RST (no FIN) y el RST DESCARTA
+            # en el cliente los bytes de respuesta ya recibidos y aun no
+            # leidos. N0 hace POST con cuerpo JSON; el stub r4-r6 no lo leia:
+            # cerrar con ese cuerpo sin consumir disparaba la carrera
+            # cliente-read vs RST -> en Linux el read ganaba (PASS) y en
+            # Windows el RST ganaba (FAIL: retorno=False, 0 chars,
+            # resuelta_por=None, con trafico real x1/x1 medido en el stub).
+            # Drenar el cuerpo ANTES de responder garantiza cierre limpio
+            # (FIN) y entrega determinista de la respuesta en ambas
+            # plataformas. (GET sin cuerpo: drenaje defensivo sin coste.)
+            try:
+                _pendiente = int(self.headers.get("Content-Length") or 0)
+            except Exception:
+                _pendiente = 0
+            if _pendiente > 0:
+                try:
+                    self.rfile.read(_pendiente)
+                    drenado["bytes"] += _pendiente
+                except Exception:
+                    pass
 
         def _json(self, obj: dict, status: int = 200) -> None:
             body = json.dumps(obj).encode("utf-8")
@@ -383,6 +409,7 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            self._drenar_peticion()
             if self.path.startswith("/health"):
                 hits["health"] += 1
                 self._json({"status": "ok", "models": ["glm-4-flash"]})
@@ -391,8 +418,10 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
                 self.end_headers()
 
         def do_POST(self) -> None:
+            self._drenar_peticion()  # CRITICO: antes de responder (anti-RST)
             if self.path.startswith("/v1/chat/completions"):
                 hits["completions"] += 1
+                drenado["post"] += 1
                 self._json({
                     "request_id": "stub-bc01",
                     "usage": {"total_tokens": 42},
@@ -416,12 +445,14 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{puerto}/health", timeout=1.0
             ) as _r:
+                _r.read()  # r7: leer el cuerpo antes de cerrar (FIN limpio)
                 if getattr(_r, "status", 200) == 200:
                     break
         except Exception:
             time.sleep(0.1)
     hits["health"] = 0
 
+    _cap = _capturar_logs("contexto_zai.pipeline_cascada")
     from contexto_zai import config as cfg
     from contexto_zai.pipeline_cascada import CascadaAccesoLLM
 
@@ -447,14 +478,15 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
         CascadaAccesoLLM._nivel1_worker_generate = _n1
         CascadaAccesoLLM._nivel2_llm_generate = _n2
 
-        ws = _tmpws()
-        casc = CascadaAccesoLLM(workspace_dir=ws)
-        resultado = casc.procesar_tarea_generacion(
-            prompt="p",
-            contexto={"workspace_dir": ws},
-            tipo_validador="bc01",
-        )
-        resuelta_por = casc.resuelta_por
+        with _cap() as logs_n0:
+            ws = _tmpws()
+            casc = CascadaAccesoLLM(workspace_dir=ws)
+            resultado = casc.procesar_tarea_generacion(
+                prompt="p",
+                contexto={"workspace_dir": ws},
+                tipo_validador="bc01",
+            )
+            resuelta_por = casc.resuelta_por
     finally:
         CascadaAccesoLLM._nivel1_worker_generate = orig_n1
         CascadaAccesoLLM._nivel2_llm_generate = orig_n2
@@ -467,12 +499,22 @@ def test_bc01_n0_stub_resuelve_en_n0() -> tuple:
         and resuelta_por == "N0_mb"
         and llamadas == {"N1": 0, "N2": 0}
     )
+    # r7 (sesion 40): evidencia AUTO-DIAGNOSTICA -- los ultimos logs de N0
+    # (sanitizados ASCII para sobrevivir a cualquier codepage) revelan la
+    # razon EXACTA de degeneracion si algo volviera a fallar.
+    _logs_n0 = " | ".join(
+        s.encode("ascii", "backslashreplace").decode("ascii")
+        for s in logs_n0
+    )[-600:]
     ev = (
         f"stub OpenAI en 127.0.0.1:{puerto} -> trafico REAL medido en el stub: "
         f"GET /health x{hits['health']} (200), POST /v1/chat/completions "
         f"x{hits['completions']} (200); retorno={resultado[0]} "
         f"({len(resultado[1])} chars), resuelta_por={resuelta_por!r}, "
-        f"contadores N1/N2={llamadas} (exigido: 0 invocaciones)"
+        f"contadores N1/N2={llamadas} (exigido: 0 invocaciones); "
+        f"r7 anti-RST: cuerpo de peticion drenado antes de responder "
+        f"({drenado['bytes']} bytes, POST drenados={drenado['post']}); "
+        f"logs-N0=[{_logs_n0}]"
     )
     return ok, ev
 

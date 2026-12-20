@@ -1,5 +1,5 @@
-# Manifiesto de entrega contexto_zai v7.9 (r6: opener sin proxy para loopback + stub honesto)
-# Generado: 2026-12-20T20:31:52.653538+00:00
+# Manifiesto de entrega contexto_zai v7.9 (r7: fixture anti-RST -- el stub drena el cuerpo de la peticion antes de responder)
+# Generado: 2026-12-20T20:53:11.646904+00:00
 # Baseline: v7.8 (reemplazo total) -> v7.9 (ciclo DCEPI: N0 MB + plugins + worker mecanico + W3 orquestador + pT v2.0 + H3 + enmienda R1)
 # Fix r2: BOM UTF-8 en .ps1 + MANIFIESTO incluido en el zip
 # Fix r3: backtick huerfano linea 148
@@ -8,13 +8,28 @@
 # Fix r6 (sesion 39): proxy de sistema de Windows interceptaba el trafico loopback del gauntlet (opener global de urllib construido UNA vez con getproxies_registry y cacheado -> r4 PASS 19:36 vs r5 FAIL 20:22 con el mismo codigo).
 #   Capa A (produccion): pipeline_cascada._nivel0_model_broker construye opener SIN proxy cuando base_url es loopback (127.0.0.1/localhost/::1) para health Y completions.
 #   Capa B (harness): verify_v79.py instala opener sin proxy para todo el proceso; test_bc01_n0_stub con sonda de disponibilidad (5s) + contadores de trafico REALES del stub (la evidencia anterior (GET /health=200...) era texto fijo, no medicion).
+# Fix r7 (sesion 40): causa raiz real de r6-C4-s45 REFUTADA y corregida. No era el proxy:
+#   el stub recibio las peticiones en FORMA ORIGEN (un proxy HTTP usaria URI absoluta y el
+#   startswith del stub no contaria) y la sonda de 5 s es incompatible con 7,4 s de gauntlet.
+#   Causa real: el stub respondia al POST sin leer el cuerpo de la peticion; al cerrar el
+#   socket con datos recibidos sin leer el SO envia RST (no FIN) y el RST descarta en el
+#   cliente la respuesta aun no leida -> N0 ve vacio/reset -> degenera. Carrera de scheduling:
+#   Linux gana el read (PASS consistente), Windows gana el RST (FAIL; r4 PASS 19:36 vs r5-r6
+#   FAIL con codigo equivalente). GET /health no lleva cuerpo -> nunca le pasa -> encaja con
+#   toda la evidencia (health OK, completions llamado, "(200)" era lo que el stub ENVIA).
+#   Capa fixture: _StubMB drena Content-Length antes de responder (do_POST critico + do_GET
+#   defensivo) -> cierre FIN determinista; la sonda r6 lee el cuerpo antes de cerrar.
+#   Capa evidencia: logs-N0 capturados y adjuntos a la evidencia (ASCII, con drenaje medido)
+#   -> auto-diagnostico inmediato si algo volviera a fallar.
 # Zip SHA256: ver download/contexto_zai_v7.9.zip.sha256 (lado) y reply del agente
 # Total archivos: 313
 
 VERSION: 7.9
 
-## Archivos (SHA256  ruta_relativa)
 
+VERSION: 7.9
+
+## Archivos (SHA256  ruta_relativa)
 326567c77a947c0f8cdb896694fd278f42dbd849723cf13efacdeb2fd225f320  .gitignore
 8d505579ca7e905992bf4e622349291a3fdaf1f8a259a4c8981cca2fa16c4a13  1-LEER-PRIMERO.txt
 159d42ef8c2590de6ab3047f2bdf1bab40f45e3250905973a871052cbf6f617b  Documentos/1-LEER-PRIMERO.txt
@@ -251,7 +266,7 @@ ffaf15602b7032269ce397445436aabc3b0681d26d97b6b714a122953e23854b  scripts/_golde
 ea1ab3bef606224dc004b56eaaa15ce12194aeb05e39b0e4ac2e2c68794f2d55  scripts/ps_lexer_check.py
 664d3ee881d6b364acba0b3eda03192369cc8c472cfd1dcb5945f766dfe94ed7  scripts/validate_entrega.py
 26fd58c925ec7a6a942b9295b03697f371dabd67523a0131115d70d9ae7e6d6c  scripts/verify_sentencias.py
-2c84f6d323f5f4dc86edd6d3875e82ac8e7c5424a2e71d4e654f7a39610df794  scripts/verify_v79.py
+c13364a303519e487abfcd4d47793923c2e4022d18b94b3452372e4a4cd49bc9  scripts/verify_v79.py
 64f29caa8f541b493a1d902e7a06e1d2882ccba8e0d5254bc62eed82ac1cb643  setup-czai.sh
 20fbadb1dd7b71c02299b0011df12f4cf006045e3a2981dd7369605c47a66acd  subagents/__init__.py
 61a08142946a4e4e51741eebe72d8eb4ec9401d89a962fa756a1d0e85db6b91b  subagents/_task_bridge.py
@@ -327,4 +342,4 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_
 e56678a438d9734f01d11e49ef0b201c3f9b7dfe7e50620fe78271dce6aaa6f6  update_czai.ps1
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  verification/__init__.py
 491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38  verification/verifier.py
-254661312cff003b6b54af8881d37465cf361bdbd6d1c9f8d3af78bc84145ba1  worklog.md
+c54fd15fa6704c4b5460d7dd3efa114e13fcf56ec1008623cc5f4192bd1af664  worklog.md

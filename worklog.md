@@ -1509,3 +1509,29 @@ El otro agente CZAI diagnosticó que v7.5.2 detectaba carencias (Fix 2) pero no 
 **Pendiente:** Director re-ejecuta I.3.b con r5 (verificar SHA256 empieza por `557a8f22`). Si pasa → I.3.c GitHub + I.3.e re-clonado. EP decide incorporación H0-H7 al estándar meta-proyecto (plantilla ps1 + R5 + dcepi.md). C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
 
 <!-- sesión: 38 -->
+
+## Sesión 39 — 2026-12-20 — CZAI — Hotfix v7.9-r6 (proxy de sistema vs loopback + stub honesto; orden del Director: "seguimos igual")
+
+**Fase DCEPI:** I (I.3.b) — umbral cero, iteración r6. Entrada: `PROBLEMA_ENTREGA_contexto_zai_v7.9.txt` (2026-12-20 20:22, zip r5 SHA256 `557a8f22...`).
+
+**Síntoma:** r5 FIXÓ su objetivo (ya no hay UnicodeEncodeError; `test_bc03_unica_puerta` PASS con evidencia ASCII `subconjunto-de`) pero el gauntlet terminó **54/55**: `TEST-test_bc01_n0_stub_resuelve_en_n0` FALLÓ en Windows con `retorno=False (0 chars), resuelta_por=None, N1/N2={1,1}` — contra un stub OpenAI local VIVO. En r4 el MISMO test PASÓ en la MISMA máquina (19:36, `retorno=True (41 chars)`).
+
+**Causa raíz (dos defectos superpuestos, clase nueva: INTERFERENCIA-DE-RED):**
+1. `pipeline_cascada._nivel0_model_broker` usa `urllib.request.urlopen` sin opener propio → en Windows el opener global de urllib se construye UNA vez por proceso con el proxy del REGISTRO (`getproxies_registry`) y SE CACHEA → si un proxy de sistema estaba activo en la primera llamada HTTP del proceso, TODAS las conexiones loopback posteriores salían por el proxy → WinError 10061 → N0 degenera siempre. r4 19:36 (proxy inactivo → PASS) vs r5 20:22 (proxy activo → FAIL): mismo código, distinto estado del proxy.
+2. La evidencia del test era FICTICIA: `(GET /health=200, POST /v1/chat/completions=200)` era texto fijo, no medición — ocultaba que el stub nunca fue alcanzado.
+- Demostración sandbox: `urlopen` a servidor local vivo con proxy-muerto de entorno → `Connection refused`; con opener sin proxy → `200 OK`.
+
+**Qué se hizo (dos capas):**
+- **Capa A (producción, `pipeline_cascada.py`):** N0 detecta `base_url` loopback (127.0.0.1/localhost/::1) y usa opener SIN proxy explícito para health Y completions; hosts externos conservan proxy estándar. (N0 no está bajo golden/factor-6; C-01/C-02/C-06/C-09 intactos — verificado por el propio gauntlet.)
+- **Capa B (harness, `verify_v79.py`):** opener global sin proxy para todo el proceso del gauntlet (su tráfico es 100% local); `test_bc01_n0_stub` con sonda de disponibilidad (5 s, no cuenta como tráfico del sujeto) + contadores REALES de tráfico medido dentro del stub; evidencia honesta (`GET /health x{hits}`, `POST ... x{hits}`).
+
+**Verificación:**
+- Gauntlet **55/55** en tres condiciones: UTF-8; CP1252 simulado; **proxy-muerto de entorno** (simulación del estado que mató a la r5) — en las tres, N0 alcanza el stub (tráfico real GET x1 / POST x1, 41 chars, `N0_mb`).
+- `verify_sentencias.py` v1.1: **55/55 sentencias PASS** bajo CP1252 estricto (gate0 174 ficheros).
+- Pre-vuelo r6: **E1-E10 = 10/10 PASS** (313/313 hashes, extras=0).
+
+**Evidencia:** `Download/contexto_zai_v7.9.zip` r6 — 1.677.337 bytes; SHA256 `4c342e6c077f01cec2a744a64cc097375583c68e7ce50d72a055172d44292696`. Informe EP actualizado: anexo sesión 39 — hook **H8** (determinismo de red + evidencia medida).
+
+**Pendiente:** Director re-ejecuta I.3.b con r6 (verificar SHA256 empieza por `4c342e6c`). Nota: con la Capa A, el Model Broker N0 en loopback funciona en su Windows AUNQUE el proxy de sistema esté activo (era un bug latente de producción, no solo del test). EP decide incorporación H0-H8 al estándar meta-proyecto. C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
+
+<!-- sesión: 39 -->
