@@ -13,3 +13,10 @@ mini-services/worker-cascade/*.log
 # Test artifacts
 .pytest_cache/
 .coverage
+
+# Registros runtime del script de arranque (no viajan en las entregas)
+_encendido.json
+_encendido.log
+_encendido_prueba.json
+_encendido_prueba.log
+.encendido/

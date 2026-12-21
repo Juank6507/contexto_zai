@@ -95,6 +95,7 @@ $ArchivosRequeridos = @(
     "tests/test_daemon_persiste_opciones_caso4_v752.py",
     "worklog.md",
     "update_czai.ps1",
+    "arranque_czai.ps1",
     "MANIFIESTO_ENTREGA.txt",
     "1-LEER-PRIMERO.txt"
 )
@@ -145,6 +146,8 @@ $SentenciasPrueba = @(
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'alta_compat' in src; print('OK v7.9 R1: escritora archivos delegada')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/worker-cascade/index.ts').read_text(encoding='utf-8'); assert '/generate' in src; assert 'PROMPT_RESUMEN' not in src and '_pending_blocks' not in src; print('OK v7.9 BC-04: worker ejecutor mecanico')`"",
     "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'generar-resumen-bloque' in src and 'generar-extract-bloque' in src; print('OK v7.9 BC-05: endpoints de bloques')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('arranque_czai.ps1').read_text(encoding='utf-8-sig'); assert 'GATE del brain' in src and '_encendido.json' in src and 'version_script' in src; print('OK v7.9 r9: script de arranque presente (GATE + registro para el hook)')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('arranque_czai.ps1').read_text(encoding='utf-8-sig'); assert 'E-09' in src and 'E-16' in src and 'E-20' in src and 'Proxy APA de Z.ai N2' in src; print('OK v7.9 r9: inventario v1.1 del script (20 elementos, proxy N2 separado)')`"",
     "cd /d $RutaLocalProyecto && python -I scripts/verify_v79.py"
 )
 $TestsE2E = @(
