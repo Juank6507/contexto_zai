@@ -8220,8 +8220,9 @@ La v6.12 dejó 21 problemas detectados tras el DCEPI de corrección (elementos D
 | v7.7 | 2026-12-13 | 20 | 23 tickets sobre v7.6.1 (P0-1..END-5: comparación source_sha256, W3 invoca endpoints, endpoints individuales, cobertura en TIPO_A_MODULO, no falso verde D7) | `spec_recuperacion_contexto_v7.7.md` |
 | v7.7.1 | 2026-12-13 | 147 | 12 tickets quirúrgicos sobre v7.7 (T1-T12: logs 0+8+1, Caso 4 sin hardcode, chat_id real, cobertura respeta SHA, un solo endpoint por archivo, G0.B por LLM, bucle Crítico→endpoint→rechazo→log, fin falso éxito ya_existe, guards cableados, consistencia estado) | `spec_recuperacion_contexto_v7.7.1.md` |
 | v7.8 | 2026-12-16 | 213 | 6 tareas conciliadas con baremo de runtime (ThreadingHTTPServer, Caso 4 terminal, Caso 4 fuente externa, cobertura gate, P14 eliminado, 00/03 sin placeholders generados por LLM con datos reales) | `spec_implementacion_v7.8.md` |
+| v7.9 | 2026-12-20 | 702 | Cascada de generación N0→N1→N2→N3 configurable por plugins (N0 Model Broker compatible OpenAI con health barato; degeneración secuencial I-1; resuelta_por), worker bun ejecutor mecánico (POST /generate, sin prompts), W3 orquestador con Crítico central único + baremo_aplicado, pT v2.0 con módulo único de persistencia atómica (H4), N3-terminal sin re-ciclo, H3 contrato honesto, agnosticismo por plugins (NH21); ficha congelada C-01..C-13 (enmienda R1) + gauntlet GH-17 de 55 criterios | `spec_implementacion_v7.9.md` |
 
-**Versión vigente:** v7.8 (commit `d7e6166`).
+**Versión vigente:** v7.9 (implementada en sesiones 32-38; entregas r1-r7 con hooks H0-H9 del EP; validada por el Director en I.3.b el 2026-12-20 — entrega r7 SHA256 `ac99f613...`; GitHub actualizado por el Director).
 
 
 - Este documento fue generado el 2025-01-09 consolidando las 10 versiones

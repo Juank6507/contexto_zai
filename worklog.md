@@ -1535,3 +1535,24 @@ El otro agente CZAI diagnosticó que v7.5.2 detectaba carencias (Fix 2) pero no 
 **Pendiente:** Director re-ejecuta I.3.b con r6 (verificar SHA256 empieza por `4c342e6c`). Nota: con la Capa A, el Model Broker N0 en loopback funciona en su Windows AUNQUE el proxy de sistema esté activo (era un bug latente de producción, no solo del test). EP decide incorporación H0-H8 al estándar meta-proyecto. C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
 
 <!-- sesión: 39 -->
+
+## Sesión 40 — 2026-12-20 — CZAI — Hotfix v7.9-r7 (RST por cuerpo no drenado en el fixture; orden del Director: "igual")
+
+**Fase DCEPI:** I (I.3.b) — umbral cero, iteración r7. Entrada: `PROBLEMA_ENTREGA_contexto_zai_v7.9.txt` (2026-12-20 20:35, zip r6 SHA256 `4c342e6c...`); DIFF de triple igualdad **CERO** (zip == repo 26f1476 == GitHub) — el transporte ya está saneado: el Director ejecutó r6 real.
+
+**Síntoma:** misma sentencia 45, mismo test: 54/55, `TEST-test_bc01_n0_stub_resuelve_en_n0` con `retorno=False (0 chars), resuelta_por=None, N1/N2={1,1}` — pero AHORA con la evidencia honesta r6: `GET /health x1 (200), POST /v1/chat/completions x1 (200)` — el stub SÍ fue alcanzado (r5 nunca lo fue). La hipótesis proxy de la sesión 39 quedó **refutada** para esta ejecución: (1) el stub contó las peticiones en FORMA ORIGEN (`/v1/...`) — vía proxy HTTP la request-line sería URI absoluta y el `startswith` del stub no contaría; (2) el gauntlet duró 7,4 s — una sonda de 5 s fallando habría hecho imposible ese total. Tráfico directo 200/200 y N0 aun así degeneró → el defecto estaba en la ENTREGA de la respuesta, no en la conexión.
+
+**Causa raíz (clase nueva: RST-POR-CUERPO-NO-DRENADO):** el stub `BaseHTTPRequestHandler` respondía al POST **sin leer el cuerpo de la petición** (~112 bytes de JSON). Al cerrar un socket con datos recibidos sin leer, el SO envía **RST** (no FIN) y el RST **descarta en el cliente los bytes de respuesta ya recibidos y aún no leídos**. Carrera de scheduling read-cliente vs RST: en Linux gana el read (PASS consistente), en Windows gana el RST (FAIL). El `(200)` de la evidencia es lo que el stub ENVÍA, nunca lo que el cliente RECIBE. El GET /health no lleva cuerpo → nunca le pasa → health OK siempre → completions llamado. Encaja con TODA la evidencia, incluida la intermitencia r4 PASS 19:36 / r5-r6 FAIL con código equivalente (era una carrera, no un código distinto).
+
+**Qué se hizo (`scripts/verify_v79.py`, solo fixture — producción intacta):**
+- Stub: `_drenar_peticion()` lee Content-Length y consume `rfile` ANTES de responder (do_POST crítico + do_GET defensivo) → cierre limpio FIN, entrega determinista en ambas plataformas (sin cuerpo sin leer no hay RST posible).
+- Sonda r6: ahora lee el cuerpo antes de cerrar (FIN limpio, sin EPIPE residual en el stub).
+- Evidencia AUTO-DIAGNÓSTICA: logs de N0 capturados vía `_capturar_logs` y adjuntos a la evidencia sanitizados ASCII, junto al drenaje medido (bytes + POST drenados) — si algo volviera a fallar, la evidencia muestra la razón exacta de degeneración.
+
+**Verificación:** gauntlet **55/55** en tres condiciones (UTF-8; `python -I` — invocación exacta del Director; CP1252 estricto); **estrés del fixture 150/150 PASS** (determinismo por diseño de protocolo); verify_sentencias **55/55** bajo CP1252; pre-vuelo **E1-E10 = 10/10 PASS** (313/313 hashes, extras=0, 314 entradas).
+
+**Evidencia:** `Download/contexto_zai_v7.9.zip` r7 — 1.679.962 bytes; SHA256 `ac99f6131d7fe50d3a1cb33385ec04645a5872f3d0fb7dc79ac711d2901c9665`. Informe EP actualizado: anexo sesión 40 — hook **H9** (fixture HTTP fiel: drenaje del cuerpo antes de responder + evidencia auto-diagnóstica). Nota de proceso: este zip NO contiene esta entrada de worklog (el zip se congela antes del append; la entrada viaja en la siguiente iteración — patrón r5/r6, evita la auto-referencia imposible del hash).
+
+**Pendiente:** Director re-ejecuta I.3.b con r7 (verificar SHA256 empieza por `ac99f613`). EP decide incorporación H0-H9 al estándar meta-proyecto (plantilla ps1 + R5 + dcepi.md). C1-b/C1-c/C1-d (sesión 33) siguen abiertos.
+
+<!-- sesión: 40 -->

@@ -3802,8 +3802,9 @@ Lo que ya funciona NO se toca. Los cambios son quirúrgicos en tres puntos del p
 | v7.7 | 2026-12-13 | 19 | 23 tickets sobre v7.6.1 (P0-1..END-5), un Gauntlet por ticket | `plan_refactorizacion_v7.7.md` |
 | v7.7.1 | 2026-12-13 | 200 | 12 tickets quirúrgicos (T1-T12), 12 Gauntlets individuales, 4 fases de implementación | `plan_refactorizacion_v7.7.1.md` |
 | v7.8 | 2026-12-16 | 134 | 6 tareas con baremo de runtime (F1-F6: ThreadingHTTPServer, Caso 4 terminal, fuente externa, cobertura gate, P14 eliminado, 00/03 sin placeholders), verificación estática 10 sentencias C4 + Gauntlet runtime | `plan_implementacion_v7.8.md` |
+| v7.9 | 2026-12-20 | 441 | Intervención secuencial I-a→I-b, fases F1-F8 con cobertura completa de la ficha congelada (33 criterios C) y del baremo BC (42 criterios, cero huérfanos), grafo cerrado de 15 archivos (GH-19), zonas quirúrgicas + factor 6, verificación dual por fase, entrega empaquetada con hooks H0-H9 del EP (iteraciones r1-r7: parse-bomb, BOM, backtick, codepage, proxy loopback, RST) | `plan_implementacion_v7.9.md` |
 
-**Versión vigente:** v7.8 (commit `d7e6166`).
+**Versión vigente:** v7.9 (implementada en sesiones 32-38; entregas r1-r7 con hooks H0-H9 del EP; validada por el Director en I.3.b el 2026-12-20 — entrega r7 SHA256 `ac99f613...`; GitHub actualizado por el Director).
 
 - Este documento fue generado el 2025-01-09 consolidando las 6 versiones
   históricas iniciales de plan del proyecto CZAI.
