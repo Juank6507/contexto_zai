@@ -20,3 +20,7 @@ _encendido.log
 _encendido_prueba.json
 _encendido_prueba.log
 .encendido/
+
+# v3.7 (ciclo R1-R5, C-01): credencial del PROYECTO -- la credencial viaja con
+# el proyecto pero NO viaja al git (datos reales fuera del repositorio)
+.czai/

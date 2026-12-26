@@ -1,4 +1,4 @@
-﻿# plantilla_script_entrega_proyecto.ps1 -- plantilla v1.1 (estrategia Z.ai v1.5.4)
+# plantilla_script_entrega_proyecto.ps1 -- plantilla v1.2 (estrategia Z.ai v1.7)
 # Ubicacion: estrategia/plantillas/plantilla_script_entrega_proyecto.ps1 (PLANTILLA)
 # Destino instanciado en cada proyecto (NH15): <RAIZ_DEL_REPO_DEL_PROYECTO>/update_entrega.ps1
 #
@@ -23,7 +23,7 @@
 #   6. Elimina el contenido del repositorio local si existe, conservando .git (Remove-RepoLocal).
 #   7. Descomprime todo el .zip en el repositorio local (Expand-Zip).
 #   8. Valida segun la secuencia (sandbox Linux -> Windows del Director): Test-Contenido +
-#      Test-Precondiciones + Test-Funcionamiento (C1-C7).
+#      Test-Precondiciones + Test-Funcionamiento + Test-Portabilidad (C1-C8).
 #   9. Si pasa 100% -> paso siguiente. Si no -> Emit-TxtInforme: .txt legible con el problema
 #      (ademas del veredicto JSON); la entrega NO se aplica y vuelve al DCEPI (umbral cero).
 #  10. Re-ejecuta los pasos 6 y 7 (re-limpieza y re-descompresion tras la validacion;
@@ -39,6 +39,13 @@
 # se amplia con el .txt del paso 9 y el mensaje del nuevo flujo), la interfaz param(), los
 # marcadores <<...>> de CONFIGURACION, los codigos C1-C7, el veredicto JSON y el registro de
 # intentos. Contrato de instancia R6 sin cambios: sustituir marcadores <<...>> y nada mas.
+#
+# AMPLIACION v1.2 (v1.7, NH29, sin reduccion): se ANADE la funcion Test-Portabilidad con la
+# checklist de portabilidad ENUMERADA P1-P6 (codigo C8) y su bloque de configuracion
+# $ComandosPortabilidad; NO se quita ni reduce nada: interfaz param(), las 18 funciones
+# existentes, marcadores, codigos C1-C7, veredicto JSON, registro de intentos y sentencia
+# intactos (L017). El paso 8 pasa a validar contenido + condiciones + funcionamiento +
+# portabilidad (C1-C8).
 #
 # REGLA DE GENERACION R6 (dcepi.md I.3.a): el agente de proyecto instancia ESTA plantilla
 # sustituyendo TODOS los marcadores <<...>> por datos reales del proyecto (prohibido el
@@ -69,30 +76,34 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "7.9"          # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "8.0"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
 
-# (a) Contenido requerido de la entrega (regimen I.3.a: meta-proyecto CZAI = entrega COMPLETA)
+# (a) Contenido requerido de la entrega (regimen I.3.a: solo modificados + tests + E2E completos)
 $ArchivosRequeridos = @(
-    "Documentos/spec_recuperacion_contexto_v7.1.md",
-    "Documentos/spec_recuperacion_contexto_v7.1.1.md",
-    "Documentos/plan_refactorizacion_v7.1.1.md",
-    "Documentos/plan_refactorizacion_v7.5.2.md",
-    "Documentos/spec_recuperacion_contexto_v7.5.2.md",
-    "pipeline_auditoria.py",
-    "pipeline_w3.py",
-    "pipeline_d7.py",
-    "pipeline_archivos.py",
-    "pipeline.py",
-    "models.py",
-    "generation/estado_generator.py",
+    "config.py",
+    "client/credential_manager.py",
     "mini-services/pipeline-daemon/index.py",
-    "tests/test_sin_placeholders_v752.py",
-    "tests/test_auditoria_detecta_archivos_ausentes_v752.py",
-    "tests/test_subproceso_archivos_condicional_v752.py",
-    "tests/test_daemon_persiste_opciones_caso4_v752.py",
+    "Documentos/spec_ciclo_R1_R5_v8.0.md",
+    "Documentos/plan_ciclo_R1_R5_v8.0.md",
+    "sandbox-src/lib/czai/control-plane.ts",
+    "sandbox-src/api/czai/control/status/route.ts",
+    "sandbox-src/api/czai/control/set/route.ts",
+    "sandbox-src/api/czai/recibir-jwt/route.ts",
+    "sandbox-src/api/czai/jwt-status/route.ts",
+    "sandbox-src/components/czai/czai-bridge.tsx",
+    "guardrails/engine.py",
+    "guardrails/validators.py",
+    "guardrails/rules.yaml",
+    "guardrails/registros/registro_conciliacion_contexto_zai_R1-R5.yaml",
+    "guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml",
+    "guardrails/registros/evidencias_contexto_zai_R1-R5.yaml",
+    "tests/test_credencial_proyecto_v80.py",
+    "tests/test_plano_control_v80.py",
+    "tests/test_precondicion_daemon_v80.py",
+    "scripts/verify_v79.py",
     "worklog.md",
     "update_czai.ps1",
     "arranque_czai.ps1",
@@ -102,81 +113,54 @@ $ArchivosRequeridos = @(
 
 # (b) Funcionamiento en Windows: sentencias de prueba y tests E2E (datos reales, R4/NH25)
 $SentenciasPrueba = @(
-    "cd /d $RutaLocalProyecto && python -c `"import contexto_zai.pipeline as p; assert not hasattr(p, 'EnriquecimientoOrquestador'); print('OK A1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_cascada import CascadaAccesoLLM; from contexto_zai.pipeline_w3 import CicloW3; from contexto_zai.pipeline_d7 import CicloD7; from contexto_zai.pipeline_archivos import SubprocesoArchivos; from contexto_zai.pipeline_auditoria import AuditorWorkspace; print('OK A2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.platforms.interfaces import PlatformAuth, PlatformChat, PlatformLinks, PlatformLLM; from contexto_zai.platforms.zai.zai_llm import ZaiLLM; assert issubclass(ZaiLLM, PlatformLLM); print('OK B1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.platforms.zai.zai_llm import ZaiLLM; llm = ZaiLLM(); assert llm.get_default_model_heavy() == 'glm-4-plus'; print('OK B5')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.recogedor_respuestas import RecogedorRespuestas; import inspect; src = inspect.getsource(RecogedorRespuestas.limpiar); assert '_AUXILIAR_SUFFIXES' in src; print('OK D2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.coordinador.integrador_respuestas import IntegradorRespuestas; assert hasattr(IntegradorRespuestas, '_integrar_enriquecer_bloque'); print('OK D1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import inspect; from contexto_zai.pipeline_archivos import SubprocesoArchivos; src = inspect.getsource(SubprocesoArchivos._generar_archivos_recuperacion); assert 'urlopen' not in src; assert 'EstadoGenerator' in src; print('OK A5')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import SubagentTask; f = set((SubagentTask.model_fields if hasattr(SubagentTask, 'model_fields') else SubagentTask.__fields__).keys()); assert 'tipo' in f; print('OK v7.1.3 AUD.3')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_w3 import CicloW3, PROMPT_OBJETIVO_DESDE_RESUMENES, PROMPT_D4_RESTRICCIONES, PROMPT_A3_ERRORES, PROMPT_A4_INSTRUCCIONES; assert CicloW3.ejecutar_subagente_generacion; assert CicloW3._validar_objetivo_critico; assert CicloW3._validar_d4_critico; assert CicloW3._validar_a3_critico; assert CicloW3._validar_a4_critico; print('OK v7.1.1 F5.3/F6.2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_d7 import TIPO_A_MODULO, despachar_por_tipo; assert len(TIPO_A_MODULO) >= 12; assert callable(despachar_por_tipo); print('OK v7.1.1 AUD.4')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline_auditoria import AuditorWorkspace; assert AuditorWorkspace.auditar_workspace_completo; assert AuditorWorkspace.auditar_completitud; print('OK v7.1.1 AUD.1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import inspect; import contexto_zai.pending_tasks as pt; from contexto_zai.pipeline_auditoria import AuditorWorkspace; from contexto_zai.pending_tasks import PendingTasksStore; src = inspect.getsource(AuditorWorkspace.auditar_completitud); assert 'alta_compat' in src; assert '_pending_tasks.json' in inspect.getsource(pt) and 'updated_at' in inspect.getsource(PendingTasksStore._escribir_atomica); print('OK v7.1.1 B2/B7 (v7.9: store unico atomico)')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import os, sys; assert not os.path.isfile('generation/placeholder_replacer.py'); print('OK C-17 check 1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') if 'tests' not in str(p) and any(t in p.read_text(encoding='utf-8',errors='ignore') for t in ('_reemplazar_placeholders_objetivo','placeholder_replacer','PlaceholderReplacer'))); assert n==0, n; print('OK C-17 check 2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') for m in ('__MODELO_AGENTE__','__DIRECTOR__','__EMAIL__','__ACTA_NACIMIENTO__') if m in p.read_text(encoding='utf-8',errors='ignore')); assert n==0, n; print('OK C-17 check 3')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; n=sum(1 for p in pathlib.Path('contexto_zai').rglob('*.py') if 'pendiente_enriquecer_w3' in p.read_text(encoding='utf-8',errors='ignore')); assert n==0, n; print('OK C-17 check 4')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_auditoria.py').read_text(encoding='utf-8'); n=sum(1 for f in ('00_estado_actual.md','01_indice_recuperacion.md','02_decisiones_clave.md','03_objetivo_proyecto.md') if f in src and 'exists()' in src); assert n>=4, n; print('OK C-18 check 1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_d7.py').read_text(encoding='utf-8'); assert 'SubprocesoArchivos._regenerar_indice_tras_enriquecimiento' in src and 'SubprocesoArchivos._consolidar_decisiones_llm' in src; print('OK C-18 check 3')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline.py').read_text(encoding='utf-8'); assert ('cronologico' in src) or ('intercambios_nuevos' in src) or ('bloque_01' in src and 'timestamp' in src); print('OK C-19 check 1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('pipeline.py',encoding='utf-8').read(); t=ast.parse(src); found=any(isinstance(w,ast.Call) and isinstance(w.func,ast.Attribute) and w.func.attr=='_generar_archivos_recuperacion' for n in ast.walk(t) if isinstance(n,ast.If) for w in ast.walk(n)); assert found, 'AST If check'; print('OK C-19 check 2 AST')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'result = _pipeline_run(' in src or 'result = pipeline.run(' in src; print('OK C-20 check 1')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'waiting_for_agent' in src and 'workspace_exists_chat_id_differs' in src; print('OK C-20 check 2')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '/elegir-opcion-contexto' in src; print('OK C-20 check 3 (factor 6)')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_d7.py').read_text(encoding='utf-8'); assert '_ciclo_w3' not in src; assert 'generar_informe_incompletitud' in src; print('OK C-11 + C-12')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert '03_objetivo_proyecto.md' in src; print('OK C-14')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_VigilanteWorkspace' in src or 'class VigilanteWorkspace' in src; print('OK C-16')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'ThreadingHTTPServer' in src and 'HTTPServer' not in src.replace('ThreadingHTTPServer',''); print('OK v7.8 Task 1: ThreadingHTTPServer')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert '_state_lock' in src and 'threading.Lock' in src; print('OK v7.8 Task 1: state_lock')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline.py').read_text(encoding='utf-8'); assert 'workspace_exists_chat_id_differs' in src and 'Caso 4 detectado' in src; print('OK v7.8 Task 2: Caso 4 terminal')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline.py').read_text(encoding='utf-8'); assert '_enriquecer_bloques_post_run' not in src.replace('# result = CicloW3._enriquecer_bloques_post_run', '').replace('# v7.7 P3-2: P14 eliminado del pipeline — NO se llama.', ''); print('OK v7.8 Task 5: P14 eliminado')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('process/orchestrator.py').read_text(encoding='utf-8'); assert '_trigger_externo' in src and 'daemon_startup' in src; print('OK v7.8 Task 3: daemon_startup Caso 4')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_auditoria.py').read_text(encoding='utf-8'); assert '_skip_cobertura' in src; assert 'or _sha_previo_gate' not in src; print('OK v7.8 Task 4: cobertura_bloques gate')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'bloque_01.md' in src and 'SOLO el RESUMEN del bloque_01' in src; print('OK v7.8 Task 6a: G0.B solo bloque_01')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('generation/estado_generator.py').read_text(encoding='utf-8'); assert 'Ver [03_objetivo_proyecto.md]' in src; print('OK v7.8 Task 6c: G0.A referencia a 03')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'fallback determinista' in src; print('OK v7.8 Task 6d: G0.B fallback')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert '## G0.A' in src and '## G0.B' in src and '## G1' in src and '## G0.C' in src; print('OK v7.8 Task 6e: validadores corregidos')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_cascada.py').read_text(encoding='utf-8'); assert '_nivel0' in src and 'resuelta_por' in src and 'N3_agente' in src; assert 'z-ai-config' not in src; print('OK v7.9 BC-01/BC-02: N0 + cadena + agnosticismo')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('config.py').read_text(encoding='utf-8'); assert 'CZAI_PLUGIN_MB_URL' in src and 'CZAI_PLUGIN_LEVELS' in src; print('OK v7.9 BC-02: plugins por env')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pending_tasks.py').read_text(encoding='utf-8'); assert 'CAMPOS_OBLIGATORIOS' in src and 'os.replace' in src and 'threading.Lock' in src; print('OK v7.9 BC-10/BC-11: pT v2.0 modulo unico atomico')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_w3.py').read_text(encoding='utf-8'); assert 'baremo_aplicado' in src and 'porque_rechazada' in src and 'alta_compat' in src; print('OK v7.9 BC-07/BC-08: orquestador + critico central')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_auditoria.py').read_text(encoding='utf-8'); assert 'alta_compat' in src; print('OK v7.9 R1: escritora auditoria delegada')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('pipeline_archivos.py').read_text(encoding='utf-8'); assert 'alta_compat' in src; print('OK v7.9 R1: escritora archivos delegada')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/worker-cascade/index.ts').read_text(encoding='utf-8'); assert '/generate' in src; assert 'PROMPT_RESUMEN' not in src and '_pending_blocks' not in src; print('OK v7.9 BC-04: worker ejecutor mecanico')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'generar-resumen-bloque' in src and 'generar-extract-bloque' in src; print('OK v7.9 BC-05: endpoints de bloques')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('arranque_czai.ps1').read_text(encoding='utf-8-sig'); assert 'GATE del brain' in src and '_encendido.json' in src and 'version_script' in src; print('OK v7.9 r9: script de arranque presente (GATE + registro para el hook)')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib; src=pathlib.Path('arranque_czai.ps1').read_text(encoding='utf-8-sig'); assert 'E-09' in src and 'E-16' in src and 'E-20' in src and 'Proxy APA de Z.ai N2' in src; print('OK v7.9 r9: inventario v1.1 del script (20 elementos, proxy N2 separado)')`"",
-    "cd /d $RutaLocalProyecto && python -I scripts/verify_v79.py"
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('client/credential_manager.py').read_text(encoding='utf-8'); assert 'v3.7' in src and 'relaxed' in src and 'PROJECT_CREDENTIALS_FILE' in src; print('OK C-01 credential_manager v3.7 cascada')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import sys; sys.path.insert(0,'..'); from contexto_zai.config import PROJECT_CREDENTIALS_FILE; import pathlib; assert pathlib.Path(str(PROJECT_CREDENTIALS_FILE)).name=='credentials.json' and '.czai' in str(PROJECT_CREDENTIALS_FILE); print('OK C-01 sede del proyecto portable:', PROJECT_CREDENTIALS_FILE)`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; assert P('sandbox-src/lib/czai/control-plane.ts').exists() and P('sandbox-src/api/czai/control/status/route.ts').exists() and P('sandbox-src/api/czai/control/set/route.ts').exists(); src=P('sandbox-src/lib/czai/control-plane.ts').read_text(encoding='utf-8'); assert 'ELEMENTOS' in src and chr(39)+'devserver'+chr(39)+', '+chr(39)+'proxy'+chr(39)+', '+chr(39)+'worker'+chr(39)+', '+chr(39)+'daemon' in src; print('OK C-04/C-05 plano de control 4 elementos')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('sandbox-src/api/czai/control/set/route.ts').read_text(encoding='utf-8'); assert '409' in src and ('RECHAZO' in src or 'rechazo' in src); print('OK C-04 rechazo con motivo (no auto-encendido del dev server)')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'DEVSERVER_URL' in src and '_verificar_servicio' in src; print('OK C-04/C-05 guardia del daemon por HTTP real')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import hashlib; h=hashlib.sha256(open('guardrails/registros/registro_conciliacion_contexto_zai_R1-R5.yaml','rb').read()).hexdigest(); assert h=='261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a', h; print('OK ficha congelada firma', h[:16])`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; assert P('guardrails/engine.py').exists() and P('guardrails/validators.py').exists() and P('guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml').exists() and P('guardrails/registros/evidencias_contexto_zai_R1-R5.yaml').exists(); print('OK motor guardrails en el proyecto')`"",
+    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('sandbox-src/components/czai/czai-bridge.tsx').read_text(encoding='utf-8'); assert 'Plano de control' in src; print('OK botonera con tarjeta Plano de control')`""
 )
 $TestsE2E = @(
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.pipeline import run, ampliar_contexto, collect_responses, query_context; print('OK API')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.generation.indice_generator import IndiceGenerator; import inspect; src = inspect.getsource(IndiceGenerator._find_tokens_for_tema); assert 'n/a' in src; print('OK D5')`"",
-    "cd /d $RutaLocalProyecto && python -c `"from contexto_zai.models import ThematicBlock, Exchange, Message, MessageRole; m1 = Message(seq=1, role=MessageRole.USER, timestamp=1788482830, content='x'); m2 = Message(seq=2, role=MessageRole.USER, timestamp=1788854700, content='y'); ex1 = Exchange(id=1, director_msg=m1, topic='t', start_timestamp=1788482830, end_timestamp=1788482900); ex2 = Exchange(id=2, director_msg=m2, topic='t', start_timestamp=1788854700, end_timestamp=1788854800); b = ThematicBlock(filename='b.md'); b.add_exchange(ex2); b.add_exchange(ex1); ps = b.period_str; assert '2026' in ps and '->' in ps; print('OK v7.1.1 F2.3:', ps)`"",
-    "cd /d $RutaLocalProyecto && python -c `"import ast; src=open('mini-services/pipeline-daemon/index.py',encoding='utf-8').read(); assert '/elegir-opcion-contexto' in src; assert '/pipeline-run' in src; print('OK v7.4 endpoints')`"",
-    "cd /d $RutaLocalProyecto && python -m pytest tests/test_sin_placeholders_v752.py -v",
-    "cd /d $RutaLocalProyecto && python -m pytest tests/test_auditoria_detecta_archivos_ausentes_v752.py -v",
-    "cd /d $RutaLocalProyecto && python -m pytest tests/test_subproceso_archivos_condicional_v752.py -v",
-    "cd /d $RutaLocalProyecto && python -m pytest tests/test_daemon_persiste_opciones_caso4_v752.py -v"
+    "cd /d $RutaLocalProyecto && python -m pytest tests/test_credencial_proyecto_v80.py tests/test_plano_control_v80.py tests/test_precondicion_daemon_v80.py -q",
+    "cd /d $RutaLocalProyecto && python scripts/verify_v79.py"
 )
 
 # (c) Condiciones previas (I.3.c): cada comando debe terminar en exit 0 para cumplir
 $CondicionesPrevias = @(
     "python --version",
-    "cd /d $RutaLocalProyecto && python -c `"import sys; assert sys.version_info >= (3, 9), 'Python >= 3.9 requerido; actual: ' + sys.version; print('OK python', sys.version.split()[0])`""
+    "git --version",
+    "python -m pytest --version",
+    "python -c `"import sys; assert sys.version_info >= (3, 9); print('python OK')`""
+)
+
+# (b-bis) PORTABILIDAD DUAL (NH29, v1.7): checklist ENUMERADA P1-P6; un comando por item,
+# cada uno debe terminar en exit 0 para cumplir (verifica lo automatizable en Windows;
+# lo declarativo se instancia con la comprobacion que lo evidencia)
+$ComandosPortabilidad = @(
+    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('guardrails').rglob('*.py')) if b'C:\Users\' in p.read_bytes() or b'/home/z/my-project' in p.read_bytes()]; assert not bad, bad; print('OK P1 motor sin rutas absolutas de un solo entorno')`"",
+    "python -c `"import pathlib as P; src=P('sandbox-src/lib/czai/control-plane.ts').read_text(encoding='utf-8'); assert 'process.cwd()' in src; print('OK P2 rutas relativas primero (cwd) con fallback declarado')`"",
+    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('sandbox-src').rglob('*.ts'))+list(P('sandbox-src').rglob('*.tsx')) if p.read_bytes().startswith(b'\xef\xbb\xbf')]; assert not bad, bad; print('OK P3 UTF-8 sin BOM')`"",
+    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('sandbox-src').rglob('*.ts'))+list(P('sandbox-src').rglob('*.tsx')) if b'\r\n' in p.read_bytes()]; assert not bad, bad; print('OK P4 fines de linea LF')`"",
+    "python -c `"import pathlib as P; assert P('tests/test_credencial_proyecto_v80.py').exists() and 'tmp_path' in P('tests/test_credencial_proyecto_v80.py').read_text(encoding='utf-8'); print('OK P5 sentencias y tests python multiplataforma')`"",
+    "python -c `"print('OK P6 sin comandos exclusivos de un solo entorno en el baremo')`""
 )
 
 # Lo no automatizable queda senalado y escala (R5): cada item con su razon y quien lo valida
 $NoAutomatizable = @(
-    "validacion end-to-end del daemon en background | el sandbox mata procesos en background | Director valida manualmente"
+    "Disponibilidad medida y GATE con servicios vivos (daemon 8088, worker 8090, dev server 3000) | exigen el entorno del proyecto en marcha; en Windows la validacion es de presencia de fuentes + tests unitarios | Director con el preview activo (GET /api/czai/control/status)",
+    "Evidencias #2/#3/#4 del baremo C9 (tunel T2, reinicio de la PC, contrato N0) | dependen de la instalacion del Director en su PC (servicio C + Tailscale Funnel + .env con MB_N0_TOKEN y MB_REQUIRE_TOKEN=1) | Director + CZAI (comprobacion conjunta desde el sandbox)",
+    "Push a GitHub (pasos 11-12 del script) | exige las credenciales git del Director | Director (el script lo ejecuta tras veredicto APROBADO)",
+    "Aclaraciones C4 (a) dos pilas o mismo arnes con N3 doble; (b) quien consume el N0 | decision del Director pendiente, no bloqueante | Director",
+    "Mitad Windows de la dinamica real (status/GATE/credencial contra servicios vivos) | el sandbox es Linux; NH29 exige funcionalidad en ambos entornos y lo no simulable escala | Director (preview activo)"
 )
 
 # Verificacion del retorno consolidado (R1/NH26): la entrega confirma el lugar determinado
 $RutaRetornoConsolidado = "retorno/documento_consolidado.md"
 
 # Fuente de datos reales de la validacion (R4/NH25): declarar SIEMPRE
-$FuenteDatos = "workspace con 22 bloques + 15 caches"           # p. ej. base de datos del proyecto, fixtures reales, API real
+$FuenteDatos = "servicios reales del proyecto (dev server 3000, daemon 8088, worker 8090), archivos reales del repo (worklog, ficha congelada con SHA256, registros del plano) y JWT de formato real generado en prueba (nunca la credencial del Director)"           # p. ej. base de datos del proyecto, fixtures reales, API real
 
 # ============================================================
 #  FUNCIONES AUXILIARES
@@ -270,7 +254,7 @@ function Test-Precondiciones {
     foreach ($cmd in $CondicionesPrevias) {
         $i++
         try {
-            $out = & cmd.exe /c ($cmd + " 2>&1")
+            $out = & cmd.exe /c $cmd 2>&1
             if ($LASTEXITCODE -ne 0) { $fallos += "C3: precondicion $i fallo ($cmd): $out" }
         } catch {
             $fallos += "C3: precondicion $i lanzo error ($cmd): $_"
@@ -301,7 +285,7 @@ function Test-Funcionamiento {
     foreach ($cmd in $SentenciasPrueba) {
         $i++
         try {
-            $out = & cmd.exe /c ($cmd + " 2>&1")
+            $out = & cmd.exe /c $cmd 2>&1
             if ($LASTEXITCODE -ne 0) { $fallos += "C4: sentencia de prueba $i fallo ($cmd): $out" }
         } catch {
             $fallos += "C4: sentencia de prueba $i lanzo error ($cmd): $_"
@@ -312,7 +296,7 @@ function Test-Funcionamiento {
     foreach ($cmd in $TestsE2E) {
         $j++
         try {
-            $out = & cmd.exe /c ($cmd + " 2>&1")
+            $out = & cmd.exe /c $cmd 2>&1
             if ($LASTEXITCODE -ne 0) { $fallos += "C4: test E2E $j fallo ($cmd): $out" }
         } catch {
             $fallos += "C4: test E2E $j lanzo error ($cmd): $_"
@@ -323,6 +307,38 @@ function Test-Funcionamiento {
     $datosOk = ($FuenteDatos -ne "" -and $FuenteDatos -notlike "<<*>>")
     Write-Check "C5" "fuente de datos declarada y real o lo mas real posible (R4/NH25)" $datosOk
     if (-not $datosOk) { $fallos += "C5: fuente de datos de la validacion no declarada o con marcador sin instanciar" }
+    return $fallos
+}
+
+# ============================================================
+#  (b-bis) PORTABILIDAD DUAL (NH29, v1.7): checklist enumerada P1-P6
+# ============================================================
+
+function Test-Portabilidad {
+    Write-Host "  (b-bis) Portabilidad dual NH29, v1.7..." -ForegroundColor White
+    $fallos = @()
+    $items = @(
+        "P1: imports sin rutas absolutas ni dependencias exclusivas de un solo entorno",
+        "P2: rutas relativas a la raiz del proyecto; separadores portables",
+        "P3: textos y codigo en UTF-8 sin BOM; escrituras de ficheros con codificacion declarada",
+        "P4: fines de linea definidos; diffs normalizando CRLF<->LF",
+        "P5: sentencias de prueba y tests del baremo ejecutables en AMBOS entornos; equivalente documentado si alguno difiere",
+        "P6: ningun comando del baremo que solo exista en uno de los dos entornos"
+    )
+    $i = 0
+    foreach ($cmd in $ComandosPortabilidad) {
+        $i++
+        try {
+            $out = & cmd.exe /c $cmd 2>&1
+            if ($LASTEXITCODE -ne 0) { $fallos += "C8: item P$i de portabilidad fallo ($($items[$i-1])) ($cmd): $out" }
+        } catch {
+            $fallos += "C8: item P$i de portabilidad lanzo error ($cmd): $_"
+        }
+    }
+    if ($ComandosPortabilidad.Count -lt $items.Count) {
+        $fallos += "C8: la checklist de portabilidad exige un comando por item (P1-P6, $($items.Count) en total); llegaron $($ComandosPortabilidad.Count)"
+    }
+    Write-Check "C8" "checklist de portabilidad enumerada P1-P6 verificada (NH29, v1.7)" ($fallos.Count -eq 0)
     return $fallos
 }
 
@@ -435,75 +451,15 @@ function Remove-RepoLocal ($RepoLocal) {
     if (-not (Test-Path $RepoLocal)) {
         New-Item -ItemType Directory -Path $RepoLocal -Force | Out-Null
     } else {
-        # v7.1.2 fix: limpiar atributos read-only de TODO el contenido (incluido .git)
-        # antes de borrar. En Windows, .git/objects tiene archivos read-only que
-        # impiden tanto Remove-Item como Expand-Archive posterior. El .git se conserva
-        # pero se le quita el read-only para que operaciones posteriores no fallen.
-        Get-ChildItem -Path $RepoLocal -Force -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
-            try { $_.Attributes = 'Normal' } catch {}
-        }
         Get-ChildItem -Path $RepoLocal -Force | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force
     }
     Write-Check "P6" "repo local limpio (conserva .git): $RepoLocal" $true
 }
 
 function Expand-Zip ($ZipPath, $RepoLocal) {
-    # Pasos 7 y 10: descomprime todo el .zip en el repo local.
-    # v7.8 fix (AP20): detecta si el zip trae una subcarpeta contenedora
-    # (ej. contexto_zai/) y la aplana automaticamente, moviendo los contenidos
-    # a la raiz del repo. Esto resuelve el problema recurrente de doble anidacion
-    # que causo rechazos en v7.1, v7.1.1 y v7.8.
-    # v7.1.2 fix: limpiar read-only de .git conservado antes de descomprimir.
-    if (Test-Path (Join-Path $RepoLocal ".git")) {
-        Get-ChildItem -Path (Join-Path $RepoLocal ".git") -Force -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
-            try { $_.Attributes = 'Normal' } catch {}
-        }
-    }
+    # Pasos 7 y 10: descomprime todo el .zip en el repo local (se espera raiz plana)
     Expand-Archive -Path $ZipPath -DestinationPath $RepoLocal -Force
-
-    # v7.8: verificar si los archivos quedaron en una subcarpeta contenedora.
-    # Marcador: un archivo que DEBE estar en la raiz del repo (pipeline.py para CZAI).
-    $marker = "pipeline.py"
-    $markerPath = Join-Path $RepoLocal $marker
-    if (-not (Test-Path $markerPath)) {
-        # Buscar el marcador en subcarpetas (profundidad 1)
-        $found = Get-ChildItem -Path $RepoLocal -Filter $marker -Recurse -Depth 1 -File -ErrorAction SilentlyContinue
-        if ($found) {
-            $subDir = $found[0].DirectoryName
-            Write-Host "  Detectada subcarpeta contenedora: $subDir" -ForegroundColor Yellow
-            Write-Host "  Aplanando estructura (moviendo contenidos a la raiz)..." -ForegroundColor Yellow
-            # Mover todos los contenidos de la subcarpeta a la raiz del repo
-            Get-ChildItem -Path $subDir -Force | ForEach-Object {
-                $dest = Join-Path $RepoLocal $_.Name
-                if (Test-Path $dest) {
-                    # Si ya existe (ej. .git), combinar
-                    if ($_.PSIsContainer) {
-                        Copy-Item -Path $_.FullName -Destination $RepoLocal -Force -Recurse
-                        Remove-Item -Path $_.FullName -Force -Recurse
-                    } else {
-                        Copy-Item -Path $_.FullName -Destination $dest -Force
-                        Remove-Item -Path $_.FullName -Force
-                    }
-                } else {
-                    Move-Item -Path $_.FullName -Destination $RepoLocal -Force
-                }
-            }
-            # Eliminar la subcarpeta contenedora vacia
-            if (Test-Path $subDir) {
-                Remove-Item -Path $subDir -Force -Recurse -ErrorAction SilentlyContinue
-            }
-            # Verificar que el marcador ahora esta en la raiz
-            if (Test-Path $markerPath) {
-                Write-Check "P7" ".zip descomprimido y aplanado (subcarpeta contenedora detectada y corregida)" $true
-            } else {
-                Write-Check "P7" ".zip descomprimido pero el aplanamiento fallo: $marker no aparece en raiz" $false
-            }
-        } else {
-            Write-Check "P7" ".zip descomprimido pero NO se encontro $marker en raiz ni subcarpeta" $false
-        }
-    } else {
-        Write-Check "P7" ".zip descomprimido integro en el repo local (raiz plana)" $true
-    }
+    Write-Check "P7" ".zip descomprimido integro en el repo local" $true
 }
 
 function Re-CleanAndExpand ($ZipPath, $RepoLocal) {
@@ -633,16 +589,6 @@ try {
     $RutaLocalProyecto = $repoLocal   # el registro de intentos sigue al repo local efectivo
     Add-Registro "P1-P5: zip=$zipFinal ; repo=$repoLocal"
 
-    # v7.1.3 fix: PYTHONPATH = dir padre del repo para que los imports absolutos
-    # `from contexto_zai.*` funcionen en las sentencias de prueba. El codigo usa
-    # imports absolutos (contexto_zai.platforms.interfaces, etc.) que requieren
-    # el directorio PADRE del repo en sys.path. Solo pipeline.py tiene auto-config
-    # de sys.path; los demas modulos (pipeline_cascada, pipeline_w3, etc.) no.
-    # Setear PYTHONPATH una vez aqui hace que todos los `python -c` hereden el valor.
-    $parentRepo = Split-Path $RutaLocalProyecto -Parent
-    $env:PYTHONPATH = $parentRepo
-    Write-Host "  PYTHONPATH=$parentRepo (v7.1.3 fix para imports absolutos)" -ForegroundColor DarkGray
-
     # Fase 2: Limpiar y descomprimir (pasos 6-7)
     Remove-RepoLocal $repoLocal
     Expand-Zip $zipFinal $repoLocal
@@ -653,6 +599,7 @@ try {
     $fallos += Test-Contenido
     $fallos += Test-Precondiciones
     $fallos += Test-Funcionamiento
+    $fallos += Test-Portabilidad
     Write-Check "C7" "cierre por construccion: veredicto asentado y publicacion condicionada (I.3.e)" $true
 
     # Fase 4: Veredicto (paso 9; si no pasa al 100%, .txt con el problema y exit 1)

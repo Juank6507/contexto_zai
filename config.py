@@ -585,6 +585,15 @@ JWT_BRIDGE_SERVER_HOST: str = "0.0.0.0"  # accesible desde fuera del sandbox
 CREDENTIALS_DIR = Path.home() / ".czai"
 CREDENTIALS_FILE = CREDENTIALS_DIR / "credentials.json"
 
+# -- v3.7 (ciclo R1-R5, C-01): credencial del PROYECTO -------------------------
+# La credencial VIAJA CON EL PROYECTO (sede en el proyecto) y sirve para
+# actualizar el contexto desde CUALQUIER chat del proyecto sin exigir
+# coincidencia con la credencial del chat activo; lo que viaja con el agente
+# es su JWT de plataforma. Proyectada desde __file__ para portabilidad (NH21:
+# sin rutas absolutas hardcodeadas). La lectura del gestor es en CASCADA
+# proyecto -> home (ver client/credential_manager.py v3.7).
+PROJECT_CREDENTIALS_FILE = Path(__file__).resolve().parent / ".czai" / "credentials.json"
+
 
 if __name__ == "__main__":
     # Compatibilidad Windows: reconfigurar stdout/stderr a UTF-8

@@ -1,0 +1,200 @@
+# FICHA DE CONCILIACION CONGELADA -- contexto_zai, ciclo R1-R5 (proyecto operativo)
+# Sede canonica: guardrails/registros/registro_conciliacion_<proyecto>_<ciclo>.yaml (L015).
+# Raiz de verificacion de los criterios: repositorio del proyecto contexto_zai (los objetivos
+#   de los criterios son rutas relativas a esa raiz; el motor se invoca con esa raiz en el
+#   Gauntlet de I-close del ciclo).
+# Conciliacion punto por punto CERRADA por el Director en el elemento C del ciclo R1-R5:
+#   - S42 (trace 1a2b056dc0488159): veredictos verbatim C1-C8 (C1 NEGATIVO a la propuesta del
+#     agente en ese asiento; C2/C3 correcto con operatoria paralela anotada; C4 la operatoria
+#     se mantiene salvo otra propuesta del agente; C5 correcciones a la implementacion
+#     desechada; C6 disponibilidad MEDIDA en cada lectura; C7 el baremo lo elabora CZAI con
+#     datos y comprobaciones REALES, cero placeholders/mocks; C8 eliminar la carpeta estrategia
+#     y re-clonarla de su repositorio v2.0). Baremo tactico PROPUESTO (7 criterios).
+#   - S43 (trace 1a2b0724e51b5bd1): C1 RE-CONCILIADA -- la credencial VIAJA CON EL PROYECTO
+#     (sede en el proyecto) y sirve para actualizar el contexto desde CUALQUIER chat del
+#     proyecto sin exigir coincidencia con la credencial del chat activo; lo que viaja con el
+#     agente es su JWT de plataforma. El asiento S42 de C1 queda SIN EFECTO en su punto
+#     "credencial intacta" y el criterio 5 del baremo S42 (diff vacio) queda SUSTITUIDO por:
+#     presencia de la credencial del proyecto en su sede + actualizacion de contexto real
+#     desde un chat con credencial distinta (prueba real, cero mocks). C4 explicado (escalera
+#     N0+N1->N2->N3) con 2 aclaraciones PEDIDAS al Director (no supuestas). C5 CONCILIADA con
+#     el negativo: PRECONDICION DURA daemon ON => dev server ON; accion RECHAZADA con motivo
+#     si esta OFF (no auto-encendido). GH-20 DESBLOQUEADO: VERDE y fresco
+#     (2026-12-26T03:47:26Z), contexto generado INTACTO (hashes identicos). C9: variante C
+#     elegida y informe CZAI->MB entregado (informe_CZAI_a_MB_exposicion_N0_v1.0.md).
+#   - S44 (trace 1a2b09314b291cd1): respuesta del agente MB (sesion 14) REGISTRADA -- pedido
+#     S43 ejecutado en sus 3 puntos; salvaguarda R-20 en app.py; variantes de tunel T1/T2/T3;
+#     kit deploy_local/tunel/ (11 archivos); baremo de la pieza #1 VERDE (evidencia del MB:
+#     abort limpio sin token; 401 sin header / 200 con header / health 200); #2/#3 PENDIENTES;
+#     contrato N0 INTACTO declarado. Limite honesto: los entregables del MB viven en su
+#     entorno, no verificables por disco desde el sandbox de CZAI.
+#   - S45 (trace 1a2b0ad1fc9e06a1, ORDEN DE CONGELACION): el Director CONCILIA T2 (Tailscale
+#     Funnel, recomendacion CZAI asumida: URL estable por nombre de nodo, HTTPS automatico,
+#     arranque al encender, unico paso extra puntual habilitar Funnel en la consola del
+#     tailnet) y ORDENA: "genera el baremo de cada elemento conciliado y congelalo". ESTA
+#     FICHA ES ESA CONGELACION. Tabla de derivacion del baremo:
+#     baremo_conciliacion_contexto_zai_R1-R5_v1.0.md (sede del Director, download/).
+# Anotaciones vivas (NO bloqueantes, entran en la E del ciclo):
+#   (1) las 2 aclaraciones de C4 siguen ABIERTAS -- (a) dos pilas que coexisten o el mismo
+#       arnes con N3 doble (framework en desarrollo + nativo de la plataforma); (b) quien
+#       consume el N0 (worker N1 como fuente LLM alternativa o proxy N2 como destino alterno);
+#   (2) las evidencias #2/#3/#4 de la pieza C9 se producen tras la instalacion del Director en
+#       su PC (servicio C + Tailscale Funnel + .env con MB_N0_TOKEN y MB_REQUIRE_TOKEN=1); URL
+#       y token viajan por VIA PRIVADA (nunca chat publico -- C1); la comprobacion conjunta
+#       (baremo #2) la ejecuta CZAI desde su sandbox en su propio ciclo cuando la URL exista.
+# Gramatica cerrada de criterios: presencia | ausencia | test_existente | inventario.
+# Firma SHA256 de esta ficha: registrada en el worklog de la S45 y en la tabla del baremo; la
+#   especificacion de la E del ciclo la asentara y el motor la verificara al cargar
+#   (--hash-ficha, fail-closed E1/E2).
+# Re-congelacion 1 (2026-12-26): se asienta el campo administrativo espec.
+#   Firma SHA256 anterior ffe8daf3dcd39c915327033ca1fabadecb4577ac9d81b3e793a6ae11e8d75ceb
+#   queda historica. Los items, criterios y decisiones NO cambian.
+# Re-congelacion 2 (2026-12-26): se asientan los campos administrativos plan y grafo
+#   (perimetro GH-19 ampliado con los archivos y directorios que la intervencion toca:
+#   client/credential_manager.py, .gitignore, Documentos/spec_ciclo_R1_R5_v8.0.md,
+#   Documentos/plan_ciclo_R1_R5_v8.0.md, Documentos/, sandbox-src/, guardrails/, scripts/,
+#   tests/). Firma SHA256 anterior 11255f36bf5b7b8d900c3f4fc633b80790987591cd64988584614ab86b500f3b
+#   queda historica. Los items, criterios y decisiones NO cambian.
+# Re-congelacion 3 (2026-12-26): se asientan los campos administrativos veredictos y evidencias tras el Gauntlet de I (Crítico subagente independiente, 20/20 OK). Firma SHA256 anterior 23f5d33475c7b2cc16da04ec5bc41c32d43fd1458e3af223ec7f731de2accd56 queda historica. Items, criterios y decisiones NO cambian.
+# Re-congelacion 4 (2026-12-26): se amplia el grafo con los dos artefactos de entrega que
+#   viajan en toda entrega del proyecto desde v7.9 (plantilla v1.1, 12 pasos): MANIFIESTO_ENTREGA.txt
+#   y update_czai.ps1 (instanciado). Firma SHA256 anterior 6e97978594805e4e32b16d1de8e2b6e42d3a3520ac6b9a31d987eb1a8d72f457
+#   queda historica. Items, criterios y decisiones NO cambian.
+version_ficha: "1.0"
+proyecto: contexto_zai
+ciclo: "R1-R5"
+congelada: "2026-12-26"
+espec: "Documentos/spec_ciclo_R1_R5_v8.0.md"
+plan: "Documentos/plan_ciclo_R1_R5_v8.0.md"
+veredictos: "guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml"
+evidencias: "guardrails/registros/evidencias_contexto_zai_R1-R5.yaml"
+grafo:
+  - "worklog.md"
+  - "client/credential_manager.py"
+  - ".gitignore"
+  - "Documentos/spec_ciclo_R1_R5_v8.0.md"
+  - "Documentos/plan_ciclo_R1_R5_v8.0.md"
+  - "Documentos"
+  - "sandbox-src/"
+  - "guardrails/"
+  - "scripts/"
+  - "tests/"
+  - "config.py"
+  - "pipeline.py"
+  - "pipeline_cascada.py"
+  - "pipeline_w3.py"
+  - "pipeline_archivos.py"
+  - "pipeline_auditoria.py"
+  - "pending_tasks.py"
+  - "mini-services/pipeline-daemon/index.py"
+  - "mini-services/worker-cascade"
+  - "arranque_czai.ps1"
+  - "_encendido.json"
+  - "MANIFIESTO_ENTREGA.txt"
+  - "update_czai.ps1"
+items:
+  - id: C-01
+    decision: "C1 RE-CONCILIADA (S43; corrige el asiento S42, que queda SIN EFECTO en su punto credencial intacta): la credencial del proyecto VIAJA CON EL PROYECTO (sede en el proyecto) y sirve para actualizar el contexto desde CUALQUIER chat del proyecto sin exigir coincidencia con la credencial del chat activo; lo que viaja con el agente es su JWT de plataforma. Pieza que entra en la E del ciclo. El criterio 5 del baremo S42 (diff vacio) queda SUSTITUIDO por: presencia de la credencial del proyecto en su sede + actualizacion de contexto real desde un chat con credencial distinta (prueba real, cero mocks)."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "credencial viaja con el PROYECTO"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "config.py"
+        patron: "credencial"
+        esperado: 1
+  - id: C-02
+    decision: "C2/C3 (S42): el contexto compartido se unifica por el daemon (el Director lo enciende cuando quiere); la operatoria paralela queda ANOTADA para cuando exista (hoy no existe)."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "contexto compartido = unificación por el daemon"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "paralelo ANOTADO para el futuro"
+        esperado: 1
+  - id: C-03
+    decision: "C4 (S42/S43): la operatoria se mantiene -- N0 (MB) primera fuente opcional + N1 worker bun (8090) -> N2 proxy APA (dev server 3000) -> N3 capacidad del propio agente de lanzar subagentes (fuera de la botonera) -- salvo otra propuesta del agente (ninguna vigente: abandono explicito de la propuesta gateway-plugin del documento desechado S40). Explicacion de la escalera entregada en S43. 2 aclaraciones ABIERTAS, no bloqueantes: (a) dos pilas que coexisten o el mismo arnes con N3 doble; (b) quien consume el N0."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "N1 worker bun"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "Aclaraciones PEDIDAS al Director"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "gateway-plugin"
+        esperado: 1
+  - id: C-04
+    decision: "C5 CONCILIADA con el negativo (S43): el dev server es la sede donde convive el metodo DCEPI; PRECONDICION DURA: daemon ON exige dev server ON; si el dev server esta OFF la accion se RECHAZA con el motivo (no auto-encendido del dev server)."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "daemon ON exige dev server ON"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "no auto-encendido del dev server"
+        esperado: 1
+  - id: C-05
+    decision: "C6 (S42): la disponibilidad del servicio se MIDE en cada lectura (lectura real por HTTP, sin estados declarados); el baremo tactico del ciclo incluye el test de disponibilidad matando el worker, que se ejecuta en el Gauntlet de I."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "disponibilidad MEDIDA en cada lectura"
+        esperado: 1
+  - id: C-06
+    decision: "C7 (S42/S45): el baremo lo elabora CZAI con datos y comprobaciones REALES (cero placeholders/mocks que generen falsos positivos) y lo CONGELA el Director; CONGELADO 2026-12-26 por orden del Director (trace 1a2b0ad1fc9e06a1) tras conciliar la T2; tabla de derivacion completa en baremo_conciliacion_contexto_zai_R1-R5_v1.0.md; ESTA FICHA es la sede canonica de la congelacion. El veredicto global VERDE del ciclo se emite al Gauntlet de I-close."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "CONGELADO por orden del Director"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "baremo_conciliacion_contexto_zai_R1-R5_v1.0.md"
+        esperado: 1
+  - id: C-07
+    decision: "C8 (S42): la carpeta estrategia fue eliminada y re-clonada de su repositorio de origen (v2.0, commit 22378c9); post-clonado ejecutado (core.hooksPath reinstalado) y bateria del motor 102/102 PASS."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "eliminada y re-clonada"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "102/102 PASS"
+        esperado: 1
+  - id: C-08
+    decision: "C9 (S42/S43/S44/S45): MB como N0 con la variante C (servicio Windows NSSM, modo de vida: arranque al encender sin login, auto-reinicio). Pedido S43 EJECUTADO por MB (sesion 14): salvaguarda R-20 en app.py (MB_REQUIRE_TOKEN=1 => MB se niega a arrancar sin MB_N0_TOKEN: error de configuracion claro, no bucle de reinicio; aviso si escucha en 0.0.0.0 sin token); variantes de tunel propuestas por MB; kit deploy_local/tunel/ (11 archivos, verificar_tunel.bat produce las evidencias del baremo). Contrato N0 de las sesiones 12/13 INTACTO (la exposicion solo anade alcance de red). Tunel T2 Tailscale Funnel CONCILIADO por el Director (S45, trace 1a2b0ad1fc9e06a1): URL estable https://mb-gateway.<tailnet>.ts.net, arranque con el servicio, cifrado extremo a extremo, MB sigue escuchando en 127.0.0.1 (ningun puerto abierto en la red domestica; la unica puerta es el tunel y exige token). Baremo de la pieza: #1 token obligatorio (401 sin token) VERDE con evidencia del MB; #2 alcance real desde el sandbox (health 200 via URL estable) y #3 supervivencia al reinicio real de la PC, PENDIENTES de la comprobacion conjunta; #4 contrato intacto, se verifica en la comprobacion conjunta (inventario sesion 13: /health, /v1/chat/completions, /v1/models con 401/200/503/400). URL y token viajan al Director por VIA PRIVADA (nunca chat publico -- C1); la comprobacion conjunta la ejecuta CZAI desde su sandbox en su propio ciclo cuando la URL exista."
+    criterios:
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "MB_REQUIRE_TOKEN=1"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "T2 (Tailscale Funnel) CONCILIADO por el Director"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "worklog.md"
+        patron: "contrato N0 de las sesiones 12/13 INTACTO"
+        esperado: 1
+  - id: C-09
+    decision: "GH-20 (S43): permiso de trabajo VERDE y fresco -- arranque completo modo real (2026-12-26T03:47:26Z, 8.3 s): elementos E-01..E-20 VERDE/ESPERADO/N-A con 3 curaciones (daemon 8088, worker 8090, subagent-proxy), CONTEXTO GENERADO INTACTO (hashes identicos antes/despues de _processed_blocks.json eb2e01d2..., _metadata.json e94cb5d5..., _pending_blocks.json 3c860a19...); provision persistente DENTRO del proyecto (.tools/powershell, pwsh 7.4.6 -- leccion GH-21 aplicada)."
+    criterios:
+      - tipo: presencia
+        objetivo: "_encendido.json"
+        patron: "VERDE"
+        esperado: 1
+      - tipo: presencia
+        objetivo: "_encendido.json"
+        patron: "2026-12-26"
+        esperado: 1
+      - tipo: inventario
+        ruta: "_encendido.json"

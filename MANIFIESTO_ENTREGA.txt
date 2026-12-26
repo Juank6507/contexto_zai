@@ -1,23 +1,26 @@
-# Manifiesto de entrega contexto_zai v7.9 (r9: script de arranque mecanizado arranque_czai.ps1 v1.1 integrado como fichero mas verificado en cada implementacion; orden del Director)
-# Generado: 2026-12-21T16:54:44.409631+00:00
-# Baseline: v7.9 r8 (reemplazo total) -> r9 (orden del Director, sesion 35):
-#   + arranque_czai.ps1 v1.1 (20 elementos E-01..E-20; proxy N2 evaluado por separado del dev server;
-#     arbol del sandbox en codigo + preview del navegador; daemon con su persistencia; runtime bun;
-#     worklog canonico; estrategia + guardrails; runtimes; cohesion c1-c6; GATE del brain ampliado;
-#     registro _encendido.json para el hook guardian del EP; ASCII puro sin BOM, probado en Linux:
-#     -Prueba VERDE exit 0, real VERDE exit 0 con 3 curaciones, idempotencia VERDE con 0 curaciones)
-#   + worklog.md: linea de invocacion del script en la parte inicial de la cabecera (orden del
-#     Director, mensaje 22 de la v7.9) + entrada S35 (rectificacion de la cascada: todos los niveles
-#     invocan al LLM para cualquier tarea; auditoria del script; estrategia v1.9.1; integracion r9)
-#   + update_czai.ps1: arranque_czai.ps1 en ArchivosRequeridos + 2 sentencias de prueba nuevas
-#   La mitad Windows (-Prueba) y el push a GitHub siguen siendo del Director (I.3.b / I.3.c).
-# Zip SHA256: ver download/contexto_zai_v7.9.zip.sha256 (lado) y reply del agente
-# Total archivos: 314
+# Manifiesto de entrega contexto_zai v8.0 (ciclo R1-R5, modo skill DCEPI:
+#   E->P->I por subagentes con Crítico subagente independiente; puerta del motor
+#   --fase final exit 0 GH-12..GH-19; ficha de conciliacion congelada SHA256
+#   261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a).
+# Contenido del ciclo: C-01 credencial del proyecto (config.py + credential_manager v3.7
+#   cascada proyecto->home + rutas TS doble sede); C-04/C-05 plano de control y botonera
+#   de 4 elementos sin N3 (control-plane.ts + API status/set con disponibilidad MEDIDA por
+#   HTTP real, GATE daemon->proxy+worker, rechazo 409 con motivo sin auto-encendido del dev
+#   server); guardia del daemon (precondicion dura + medicion en cada lectura); espejo
+#   sandbox-src sincronizado; motor guardrails distribuido al proyecto con la ficha CZAI,
+#   veredicto del Gauntlet (20/20 OK) y evidencias mecanicas; tests v80 (20/20 PASS) y
+#   golden master de regresion; worklog S46.
+# Generado: 2026-12-26T06:57:58+00:00
+# Baseline: v7.9 r9 (reemplazo total) -> v8.0 (ciclo R1-R5).
+# La mitad Windows (sentencias de prueba, tests, portabilidad P1-P6 y el push a GitHub)
+# viaja dentro de update_czai.ps1 (plantilla v1.1, 12 pasos del Director) y la ejecuta el
+# Director con la sentencia de lanzamiento; zip SHA256: ver download/contexto_zai_v8.0.zip.sha256.
+# Total archivos: 360
 
-VERSION: 7.9
+VERSION: 8.0
 
 ## Archivos (SHA256  ruta_relativa)
-f8af5d3adde07291c3c704a3c61b9c0e19fd8b1efb8311ab27b83a7a73d0fa84  .gitignore
+b4903e04efbf0c9515cbb8a5c6937b0239060eef226dd5d2ef0f96475b657c3c  .gitignore
 8d505579ca7e905992bf4e622349291a3fdaf1f8a259a4c8981cca2fa16c4a13  1-LEER-PRIMERO.txt
 159d42ef8c2590de6ab3047f2bdf1bab40f45e3250905973a871052cbf6f617b  Documentos/1-LEER-PRIMERO.txt
 fdf3aace60128ac298241210966623a442430c1c50d942ba3206bd7a6330f3d0  Documentos/DIAGNOSTICO_CONSENSO_v4.0.md
@@ -29,6 +32,7 @@ bccc8d80dd05f9ede3e48120eec3dad1e9d8b03872822ca070e7a47a988313cc  Documentos/his
 5acf76ea257cb08d893861f4760e53ee3f514ea0295d0b167d42711920737233  Documentos/historial_spec.md
 cf242779a79c7de44fbda3759f138144fdc05f1cfa21035c93f1793e1d854cfa  Documentos/metodologia_descubrimiento_jwt.md
 8c9a171eb6045ec726a39af086679d71998f4dfb4b351326480d34e6522a56f8  Documentos/metodologia_obtencion_jwt.md
+2bc1d4786850d31d0070046103e776614252b25192b7a7d02e57894c5c2c9257  Documentos/plan_ciclo_R1_R5_v8.0.md
 24c0369cf8505e223e71ea87c389d158c225582f7537f549b6fe590c04c4e176  Documentos/plan_implementacion_v7.8.md
 8c2e93063c85554b4d30e860731ab3f783d428a78c44f7c78edd4f79c1fb7541  Documentos/plan_implementacion_v7.9.md
 035231f6ac4432225b69469088bf4393ff76c624f8d9be1b78e4c7c71f5fc7b9  Documentos/plan_refactorizacion_v4.3.md
@@ -69,6 +73,7 @@ f45897a320b950e7723f51473b102b132ba3f68882a1d898b9dfdb723d7abab8  Documentos/pla
 d7b92ef42d1d7c4b18c64e7eb1949e8c3803048b450826e9e44a17f011b3c9fb  Documentos/plan_refactorizacion_v7.7.1.md
 c205c58744253a1a5e8b229093b13edadba7958c6f832d75fe2ddf17f8a80e4a  Documentos/plan_refactorizacion_v7.7.md
 fdef4b95bb8fe8bd24a50fc70ec1ad63a1763ba7f9b049b10b96fee7d71d07b4  Documentos/registro_conciliacion_czai_v7.9.yaml
+20972658053f817cca4234100f471d63b35da8562082a8d714fd397d73ddf646  Documentos/spec_ciclo_R1_R5_v8.0.md
 08aafd27f598218564fa5dab78125a924e9e3ed1c3167b7f9cb82c4886940368  Documentos/spec_implementacion_v7.8.md
 1b83b90640bdc41d28b2393d0c9bdba61c8c0f13df161673d94235fb6fd1888c  Documentos/spec_implementacion_v7.9.md
 10653db83c17fe8eded2c4dc38a43a7689035625c6071b74c910bbd3327eeef2  Documentos/spec_recuperacion_contexto_v4.3.md
@@ -116,11 +121,11 @@ b04e9a5b4d1921915876ae482371b475c9ffb7ff7fe20f9f6ac3753a79f2383d  client/__init_
 874759bed3b3f086b98b55db73471c66ec7cfd8621269110ba82e7fdb44f0f5f  client/auth_client.py
 335fcecbdd2ad6ee360b1fdf63a0dae0296f9509ea6fba29411d46ab826bee44  client/browser_session.py
 b2d6ad02b4fadfca4edab3c9a67d7acb35c0af4c975c52dec8fd7783cc20b5ee  client/chat_client.py
-594fc9e260290080f7c3d0313784dabdeae7a6659201df96463b4d8156494076  client/credential_manager.py
+734f7e75474c287a5e26448006f41e8724b756e1c440850018a169f919fffcc7  client/credential_manager.py
 444c9efc9532de40528f89c56b45f6f47e2f9087676e61a54f03c733208f7e6c  client/jwt_bridge_server.py
 4ea451970cd34e904207c171e1494e824fe96d3ce873fac881de9eff212bcaf5  client/web_reader.py
 5c1f0b20f168f0fedaae1c271a92c186924fbdc136443af76bed8a54d51520e7  client/zai_config.py
-2d74b3e05397720e087cb82250e5078eb6e7ea5140eb1ee0798874ac7498226d  config.py
+432432b17ac320e3a03577db8ee8ad106d5c3bf9c93042a9d08cbcea50aad6d4  config.py
 7d961cc6367b923a225b2d7e81d59da4826f78f13c25275ebb7c28cd293cb112  context/__init__.py
 ff35f8101d8d7300c50311008296f4a63929e081a22cc2c5ba609fc8ff438e72  context/exporter.py
 ef40cebc56e4dd33949f14b0315600af479256a0724a63c5dfebb3662a5492b4  context/importer.py
@@ -141,6 +146,31 @@ c040929c3e1d6538e5fda99bc941767e0197db832f1fb026938fab563d93bea1  generation/blo
 149b09c7fd90a0ee4ca300f02e493500f1a35f7b674db2441d6fa528e9a9ee2a  generation/indice_generator.py
 8aa0b2f03f1ce2dbc528649a74d8d72050f077f4970b08d0b83d703475aa7bd5  generation/recovery_generator.py
 ec4c3355c6716f038c90d8227ff0e39387512c633e0b004c2f465477839aa2e5  generation/resumenes_generator.py
+f4e4ac52f82bacfcb91057719bc97ec07e0b07f715bafafcf8097d35acef2210  guardrails/README.md
+35d26505bbdcf66fb16a16fec21144580fe969c5ae397d2d4ec7d0359873c732  guardrails/engine.py
+60545e4a502632bf4f1c5af8251004180d65725ef17334e58545f1c85f9b5273  guardrails/hooks/pre-commit
+124f7e91fb2c3a641124260e0a771f553211c1de0a552bf308d34eca8beeda57  guardrails/install.ps1
+aba2e037ab461fa9b55a79251ded3b153314fe261a722da138272354fd2461bc  guardrails/install.sh
+9555b16b358881bf03449571481912050c7fda371d2c00cd29fe746f0665fe96  guardrails/registros/evidencias_contexto_zai_R1-R5.yaml
+261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a  guardrails/registros/registro_conciliacion_contexto_zai_R1-R5.yaml
+c209dcecad2369ffed6f696fd21552ad7c5adaef1172364f2b4de0f2280904ac  guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml
+dfdd01aa35329e1ddf81b32958a11b4b7a27bb571d9d5333b7abeaebd5eca016  guardrails/report.py
+eebcc69540215cd0e5c273e51be672631ac8ac8f9ad99b31e0b5a6c2795406c0  guardrails/rules.yaml
+95a6726516e4e872b3ba152f96ad00f4fe93b50dd431c617ef29d89d2e554a52  guardrails/tests/conftest.py
+2e087690e23b472eafc9802865eebe7c071ff24985b915fd27878a268f62463a  guardrails/tests/test_calidad_estatica.py
+0d7b7128f0a5dc35d840585997ec077fd0d764c74b1d00e805e363cc711d7f80  guardrails/tests/test_comparacion_inventario.py
+95f881a557498d6aa81e93abf83754690c3843542084106b5653909e37695b2b  guardrails/tests/test_ejecucion_criterios.py
+218996deb855a09afe5af13bcc37a183c04f8608b39dd74879b77ba06ced0bb8  guardrails/tests/test_engine.py
+38dd2bcaa81e1f5d7c80d96d7d2ba9129cdc2923a671b3ea478b2ee33daa0796  guardrails/tests/test_evidencia_requerida.py
+479010d6ba08a25d34def6ddd0af5d8f2c5db730e83df19455595c748645a1b4  guardrails/tests/test_guardia_comando.py
+50f664be93927a8026d2cbf67da682a427da72dd3c76cf96324648c891f76f02  guardrails/tests/test_guardia_encendido.py
+93f6df9bba550dccbe33d1eb3e0127fb617dea2ac308b2b423d8a3cb0b87ef7e  guardrails/tests/test_guardia_ruta.py
+685b375a1b158bf006b7f1247e05c9c37837f5e8670133a6a28907e6645b60ef  guardrails/tests/test_herramienta_volatil.py
+e24c4c705576aae98a00b69137c0bc2792a6e5523fa2a0a1c2236840e1087015  guardrails/tests/test_patron_advertencia.py
+1b845c3c0433d261204fcd0a907280b101454bce7f66008d8228f29cfc747df2  guardrails/tests/test_perimetro_grafo.py
+9abf6cf12316ab7416ffd4113cf83131006959ba92773d5d8ee1c8d54e8bf432  guardrails/tests/test_reglas_parametrizado.py
+091c6035a901d3dc0e859ca56da3dba3e88f8a1eb6b9c1388c6115d16fe63e08  guardrails/tests/test_trazabilidad_registro.py
+722825cf5cb19506b44068408eb1de548ef057a7531855681efc2c4e3d15c936  guardrails/validators.py
 2665299a29cb92627273ab22026f24559757dc13d7e66b87829c5fd0c5f40a51  metadata/__init__.py
 ada5ce9d0053c358ac1c8a72e7125c866666c3bf2ce1eb1098ca9e9e224c319d  metadata/manager.py
 e2ba5e2750d2f4ed1bab47de60751a7bfc87a345f405498e6d9575d6228048dc  mini-services-externos/jwt-bridge/index.py
@@ -172,7 +202,7 @@ fc93fbdf2f22f622290c77e548ab48d01ed82297e38bfc5eadaf4f9a941805f8  mini-services-
 cc0d2612bdec72ba344668563fda7424fac116510d9946e83529088d33e3d07e  mini-services-externos/task-bridge/index.py
 385e6effefb0a2d6a16ab20de8d3a59d5e4a3898f1806626c99ebfe08329acc6  mini-services/_launch.sh
 837c42327e8191f415ef4371d77541838cc614634f1b1d5ae3385d3395e5e3f3  mini-services/jwt-bridge/index.py
-ffd74c1372b240027f1b23c8c190e20db70c7bf6bc954bf898853301632bcabd  mini-services/pipeline-daemon/index.py
+8a43ce8aede03e2e94473308374821b742f6a134b265efdefc953eef18856a1a  mini-services/pipeline-daemon/index.py
 f6c02b79ee357ff14cf70fe1f6f97d3059c5a7177cbdc6cd7bf1d33b779d4f13  mini-services/pipeline-runner/launch.sh
 88290660b686fc4186840a120fb11bf33d085fc84fdbeda12914574d4915ae3a  mini-services/pipeline-runner/runner.py
 27af867528d0ee5025c59ae696ed2344fd6ab07c4024e2ecfec4d2b2e94135e6  mini-services/task-bridge/index.py
@@ -223,10 +253,12 @@ b32b397b7d6ab16986194fc306e1f4162201ad8485261e1f610723b7bf4ac9bd  processing/exc
 c0421b779505a42e148e9403a24f98a3c58ad2586fa0e89a994fcb6eee425e73  processing/version_graph.py
 232119a78179d33c1bdd49fe47c839df44baf2b73061a4b012b012a79178d856  retorno/documento_consolidado.md
 b80aa1f7ec6917c266184fb87187c7ed9412eda3b0e723a32ddb62ce08aacc4e  sandbox-src/IMPLEMENTACION_SANDBOX.md
+04b9f137b4679f919410292a86cc9584696fa78b0503b6bd13084d0dd2377c3f  sandbox-src/api/czai/control/set/route.ts
+b3c03f1b896f1fcc3507e6380fa3eb9fc33f5c908e549d6117c0c12a8b19e88f  sandbox-src/api/czai/control/status/route.ts
 771bc56dc5b90b7ee0aa6d7d451dc3a5d625ce87e29a178e5c2246df7d518262  sandbox-src/api/czai/installer-bat/route.ts
 a57fb568a1b5d0c804445f1072ab0823a221a000734c68406de9135da9f46277  sandbox-src/api/czai/installer-ps1/route.ts
-f742725f07fdea7c03ebcb8056e36102558579649bdf6f2920719bbe93ff7c1b  sandbox-src/api/czai/jwt-status/route.ts
-480aa7da3f95e191114d3ddc6e798c18ae4ff672ac975ac2a4e1d51feecf83c9  sandbox-src/api/czai/recibir-jwt/route.ts
+d37d407abb52b44d09d9176838eaaf853369eb5b72481f18a74f52d15de5989b  sandbox-src/api/czai/jwt-status/route.ts
+f9fe4608d197050e95d7730c621120af036a8fea628634ff500cec2fe26c6493  sandbox-src/api/czai/recibir-jwt/route.ts
 b10fbf2d70e935b9485f542e58d16cfd76cecd6404488879f77b5a7de79e6443  sandbox-src/api/zai-proxy/_lib.ts
 c801d3ac86200d519d0e32e80a7955fd956277930e1dcf8552c68fb94bd559fd  sandbox-src/api/zai-proxy/v1/asr/route.ts
 82cc7da2fd29e496cde29136df941c3dcc9cbcc785a1cbaeb64773527ae49524  sandbox-src/api/zai-proxy/v1/async-result/route.ts
@@ -236,8 +268,9 @@ c801d3ac86200d519d0e32e80a7955fd956277930e1dcf8552c68fb94bd559fd  sandbox-src/ap
 628751e4cbffa3dd9495d934259e5a5c32ec78fc12ef7df93d05995d46f5bea9  sandbox-src/api/zai-proxy/v1/tts/route.ts
 257e5f849bf06bb9969423ba22b9c6a1880a3b33ad5dd4bf28ffb1d96f7b996c  sandbox-src/api/zai-proxy/v1/vision/route.ts
 6b5ccaaacf2b7db34a227bfb4b603322605d0dcaf431c538cc9f37c3f6523581  sandbox-src/app-page.tsx
-bba3a7726f9da7fbd5060c5ebb4021413e0fef2c92e5561e3d9c6dbdd47e2790  sandbox-src/components/czai/czai-bridge.tsx
+55662233df4e6dd85c3b219054b8aa9f652112a2b9c65529ec4315576c710874  sandbox-src/components/czai/czai-bridge.tsx
 6f0adf27cb1a11b5b9d2b35587d4157b1f6c9526d475e7bfc4d31eb48fe224da  sandbox-src/lib/czai/bookmarklet.ts
+f06fb1a749ee720ec798e23a90af6ea14bf8290bba3566d45178ada6d681e1b1  sandbox-src/lib/czai/control-plane.ts
 d72b9eb7f611efa6ef2b36b4924b74a5cf3f3301e00cbda6cd664502a926d838  sandbox-src/lib/czai/installer.ts
 898840e0fbd3a9c8a9d7d60059e059bf9439e3f8428e04e31b71dfa6ec795f5a  scripts/_golden_master_v79/MD5_BASELINE.txt
 216bda6daee0c5ece1503f9fd18b371021238ab6ac4b38ec13657b916bef9774  scripts/_golden_master_v79/cli.ts
@@ -249,6 +282,18 @@ c1c2979741931b4bb4ef5032ec3e9140c0905eccc17df36ff973202d80a120f5  scripts/_golde
 ffaf15602b7032269ce397445436aabc3b0681d26d97b6b714a122953e23854b  scripts/_golden_master_v79/pipeline_cascada.py
 210b91be4bf046ab4707826590e0436464b50872e391b88dfdab8949fc735cc5  scripts/_golden_master_v79/pipeline_w3.py
 627a62a8db11df658ca5a38c28c8b300674f6d5f90ababa1fa0d78b39f995930  scripts/_golden_master_v79/update_czai.ps1
+44089bc53df649c10ae2c0d0ae8363d7c12bc7771e3eabb784382836d8c7d3aa  scripts/_golden_master_v80/MD5_BASELINE.txt
+f742725f07fdea7c03ebcb8056e36102558579649bdf6f2920719bbe93ff7c1b  scripts/_golden_master_v80/arbol_vivo/src/app/api/czai/jwt-status/route.ts
+480aa7da3f95e191114d3ddc6e798c18ae4ff672ac975ac2a4e1d51feecf83c9  scripts/_golden_master_v80/arbol_vivo/src/app/api/czai/recibir-jwt/route.ts
+766fe3ec2b071fb0fe205faefb30082951da1340d389d7092d5d3c9600569373  scripts/_golden_master_v80/arbol_vivo/src/components/czai/czai-bridge.tsx
+594fc9e260290080f7c3d0313784dabdeae7a6659201df96463b4d8156494076  scripts/_golden_master_v80/client/credential_manager.py
+2d74b3e05397720e087cb82250e5078eb6e7ea5140eb1ee0798874ac7498226d  scripts/_golden_master_v80/config.py
+f742725f07fdea7c03ebcb8056e36102558579649bdf6f2920719bbe93ff7c1b  scripts/_golden_master_v80/espejo_viejo/sandbox-src/api/czai/jwt-status/route.ts
+480aa7da3f95e191114d3ddc6e798c18ae4ff672ac975ac2a4e1d51feecf83c9  scripts/_golden_master_v80/espejo_viejo/sandbox-src/api/czai/recibir-jwt/route.ts
+bba3a7726f9da7fbd5060c5ebb4021413e0fef2c92e5561e3d9c6dbdd47e2790  scripts/_golden_master_v80/espejo_viejo/sandbox-src/components/czai/czai-bridge.tsx
+f8af5d3adde07291c3c704a3c61b9c0e19fd8b1efb8311ab27b83a7a73d0fa84  scripts/_golden_master_v80/gitignore
+ffd74c1372b240027f1b23c8c190e20db70c7bf6bc954bf898853301632bcabd  scripts/_golden_master_v80/mini-services/pipeline-daemon/index.py
+39f16b02228499d339e1643f10154619ee6dc3706d419191fcee16f96e5cc411  scripts/_golden_master_v80/pytest_baseline_fallos_v80.txt
 6902100df211afb04a6e6255141679c514d989673ce2df4c2374c395af610f40  scripts/czai-installer.bat
 417c3aa93e3026b2ce5c3ffb3df68a2e498326e8709a1b28f1a263f3eab6f15f  scripts/czai-installer.ps1
 ea1ab3bef606224dc004b56eaaa15ce12194aeb05e39b0e4ac2e2c68794f2d55  scripts/ps_lexer_check.py
@@ -282,6 +327,7 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_cas
 6f7aa48edb83f8545285efc9610aaf7f59766c8a96be2358dbd5589b5f8706d7  tests/test_caso4_sin_shareid.py
 64e19b3af6c9ed20f20d94ae451516d2f9982ad9d0cdcd8eab745357cdaa7389  tests/test_chat_id_diff_options_v72.py
 e8c0c2d521a0afdad12101c47c269f3e0180830c82f44d8dd901d39f12a5d704  tests/test_code_detector.py
+8c87bd2a5426035f44d1b0fd4f06588744edd1353bca50523f50d693b296ef8f  tests/test_credencial_proyecto_v80.py
 6e05d05a568270c4c812bad59964f470cbf500f7145a167d0a4af0f3f33dab26  tests/test_critico_no_auto_acepta_v72.py
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_critico_subagente_v75.py
 d38a777d61554f30833e616ad721262b5c57093973ed6d30b7a0fa7c516256bb  tests/test_d7_recibe_deficit_v76.py
@@ -312,6 +358,8 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_log
 6cb249145eb654e584decb319e77d48c9f02442211a8fe47341f427b4703772c  tests/test_paso0_paso9_v76.py
 f533cd217fd69c715acc3e9d301b220e073b0069c480a2ecc13df8e0511a087b  tests/test_pipeline_10_pasos_v76.py
 14d3bbb5db22926c9be51d67a818036e47ab71654a57cb8866d24bba53be048d  tests/test_pipeline_background.py
+df3aac5ba9633f65a06a085c5819361f1ffc4f7f67c1e2ec595dd3c2897a1daf  tests/test_plano_control_v80.py
+9b745e9b8b4154068300d1598c882b36b08db772b578f504c30415966d0b007b  tests/test_precondicion_daemon_v80.py
 83c3d87bd6026e4b003ada839aeb0a578fa2256b507a3b6d5e4702634d0a738d  tests/test_recovery_cycle.py
 bdf0334b71927295dea1b369ca509cbb89a887a16bb8c041515b6baeee3192c2  tests/test_separar_pasos_2_5_v76.py
 e5a12235f59f82d648afcf81050d7d6cf23d595a0bfe3220f7f359f8999c622f  tests/test_sin_placeholders_v752.py
@@ -327,7 +375,8 @@ a4a6d80d6eafc55a9b916b0e958e34d61d835cf2ff764fc5a0e8fcfa9b87d51f  tests/test_w3_
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_paralelo_v75.py
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_resuelve_pending_bundle_v75.py
 10e37060c9a6c193048811cfd2e5ca40c62ac4def30f3a5c927cc22bfcd40ec3  tests/test_w3gen_cascada_completa_v72.py
-9c32717aaffc3e2313d9ba8b8a390f1df4c420d07b2ad552e41b1cce01b73b85  update_czai.ps1
+d3307b9b14ec157cc5152527ee7b9eb16e8f7b5078a4ea8d0cb0c27003dc7a03  update_czai.ps1
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  verification/__init__.py
 491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38  verification/verifier.py
-4261e34598ef1283a826a5bfd78258cc36d8dfd265860873a3ed01381abaee1e  worklog.md
+dfafb9b3b83687dbe728094ff6b2677a36b6c53535f7dda254fe9c3322b26337  worklog.md
+d3307b9b14ec157cc5152527ee7b9eb16e8f7b5078a4ea8d0cb0c27003dc7a03  update_czai.ps1

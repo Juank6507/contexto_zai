@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Shim de guardrails (v1.8): delega en el motor unico y propaga su exit code.
+exec python3 "$(dirname "$0")/../engine.py" --rules "$(dirname "$0")/../rules.yaml" --staged

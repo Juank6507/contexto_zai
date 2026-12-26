@@ -1,0 +1,12 @@
+# MD5_BASELINE v8.0 -- golden master del ciclo R1-R5 (SHA256 por archivo, snapshot ANTES de tocar)
+# fecha_utc=2026-12-26T05:47:26+00:00
+2d74b3e05397720e087cb82250e5078eb6e7ea5140eb1ee0798874ac7498226d  contexto_zai/config.py  ->  scripts/_golden_master_v80/config.py
+594fc9e260290080f7c3d0313784dabdeae7a6659201df96463b4d8156494076  contexto_zai/client/credential_manager.py  ->  scripts/_golden_master_v80/client/credential_manager.py
+ffd74c1372b240027f1b23c8c190e20db70c7bf6bc954bf898853301632bcabd  contexto_zai/mini-services/pipeline-daemon/index.py  ->  scripts/_golden_master_v80/mini-services/pipeline-daemon/index.py
+f8af5d3adde07291c3c704a3c61b9c0e19fd8b1efb8311ab27b83a7a73d0fa84  contexto_zai/.gitignore  ->  scripts/_golden_master_v80/gitignore
+480aa7da3f95e191114d3ddc6e798c18ae4ff672ac975ac2a4e1d51feecf83c9  src/app/api/czai/recibir-jwt/route.ts  ->  scripts/_golden_master_v80/arbol_vivo/src/app/api/czai/recibir-jwt/route.ts
+f742725f07fdea7c03ebcb8056e36102558579649bdf6f2920719bbe93ff7c1b  src/app/api/czai/jwt-status/route.ts  ->  scripts/_golden_master_v80/arbol_vivo/src/app/api/czai/jwt-status/route.ts
+766fe3ec2b071fb0fe205faefb30082951da1340d389d7092d5d3c9600569373  src/components/czai/czai-bridge.tsx  ->  scripts/_golden_master_v80/arbol_vivo/src/components/czai/czai-bridge.tsx
+480aa7da3f95e191114d3ddc6e798c18ae4ff672ac975ac2a4e1d51feecf83c9  contexto_zai/sandbox-src/api/czai/recibir-jwt/route.ts  ->  scripts/_golden_master_v80/espejo_viejo/sandbox-src/api/czai/recibir-jwt/route.ts
+f742725f07fdea7c03ebcb8056e36102558579649bdf6f2920719bbe93ff7c1b  contexto_zai/sandbox-src/api/czai/jwt-status/route.ts  ->  scripts/_golden_master_v80/espejo_viejo/sandbox-src/api/czai/jwt-status/route.ts
+bba3a7726f9da7fbd5060c5ebb4021413e0fef2c92e5561e3d9c6dbdd47e2790  contexto_zai/sandbox-src/components/czai/czai-bridge.tsx  ->  scripts/_golden_master_v80/espejo_viejo/sandbox-src/components/czai/czai-bridge.tsx

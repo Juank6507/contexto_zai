@@ -1,0 +1,18 @@
+# EVIDENCIAS MECANICAS DEL CICLO -- contexto_zai R1-R5 (consumidas por la puerta --fase final)
+# Emitidas por el Critico SUBAGENTE INDEPENDIENTE (P9/GH-17, EPI-CZAI-CRITICO) desde ejecucion
+#   mecanica real (NH25: cero mocks como validacion; cada lectura con timestamp).
+version_evidencias: "1.0"
+proyecto: contexto_zai
+ciclo: "R1-R5"
+evidencias:
+  critico_subagente:
+    presente: true
+    fuente: "Task subagente critico independiente (EPI-CZAI-CRITICO, trace 1a2b0b9d1cbfbce9)"
+    subagente: "critico-independiente-R1-R5 (verificacion por ejecucion mecanica, sin escritura de codigo)"
+    veredicto: "sin items_fallados (20/20 criterios OK)"
+  tests_dos_entornos:
+    presente: true
+    fuente: "pytest sandbox 20/20 nuevos (test_credencial_proyecto_v80 + test_plano_control_v80 + test_precondicion_daemon_v80, 1.22s) y verify_v79 55/55 PASS (0.8s) [2026-12-26T06:34Z]; mitad Windows viaja en el script de entrega (Test-Contenido/Test-Precondiciones/Test-Funcionamiento + Test-Portabilidad C8)"
+  contraste_workspace_limpio:
+    presente: true
+    fuente: "GH-19 perimetro del grafo VERDE (git status --porcelain con 17 entradas, todas dentro del grafo de la ficha; sin download/ ni upload/; arbol vivo src/ fuera del repo viaja por el espejo sandbox-src/ con diff -rq identico) [2026-12-26T06:34Z]; la puerta final lo re-ejecuta contra el estado real"

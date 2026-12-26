@@ -1,0 +1,22 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime logs (RotatingFileHandler writes here)
+mini-services/pipeline-daemon/serve.log
+mini-services/pipeline-daemon/serve_stdout.log
+mini-services/jwt-bridge/serve.log
+mini-services/task-bridge/serve.log
+mini-services/worker-cascade/*.log
+
+# Test artifacts
+.pytest_cache/
+.coverage
+
+# Registros runtime del script de arranque (no viajan en las entregas)
+_encendido.json
+_encendido.log
+_encendido_prueba.json
+_encendido_prueba.log
+.encendido/

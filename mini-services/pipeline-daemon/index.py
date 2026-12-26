@@ -75,6 +75,38 @@ logging.getLogger("pipeline_pasos").propagate = True
 open(str(_serve_log_path), 'w').close()  # v7.7 LOG-1: truncar log al arranque
 log.info("v7.5 D10: RotatingFileHandler instalado en %s (max 10MB, 3 backups)", _serve_log_path)
 
+# ============================================================
+# v8.0 R1-R5 (C-04/C-05): GUARDIA DE DISPONIBILIDAD POR HTTP REAL.
+# Intervención QUIRÚRGICA del ciclo R1-R5 (factor 6: solo 2 zonas —
+# precondición dura en la acción y medición en /status; sin estados
+# declarados). URL inyectable por parámetro para pruebas: apuntarla a un
+# puerto SIN SERVICIO es la configuración real del chequeo, no un mock.
+# ============================================================
+DEVSERVER_URL = "http://127.0.0.1:3000/"
+PROXY_RUTA_URL = "http://127.0.0.1:3000/api/zai-proxy/v1/chat/completions"
+WORKER_HEALTH_URL = "http://127.0.0.1:8090/health"
+CHEQUEO_TIMEOUT_S = 2.0
+
+
+def _verificar_servicio(url: str = DEVSERVER_URL, timeout: float = CHEQUEO_TIMEOUT_S, criterio: str = "200"):
+    """v8.0 R1-R5 (C-04/C-05): verifica un servicio por HTTP REAL (GET).
+    criterio "200": disponible si HTTP 200 (health/raíz); "no404": disponible
+    si HTTP != 404 (ruta montada — criterio E-09 del arranque oficial: la ruta
+    POST-only del proxy N2 responde GET con 405 cuando está montada).
+    Devuelve la tupla (disponible: bool, detalle: str).
+    """
+    try:
+        import urllib.request, urllib.error
+        req = urllib.request.Request(url, method="GET", headers={"User-Agent": "czai-daemon-guardia"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            codigo = resp.status
+    except urllib.error.HTTPError as e:
+        codigo = e.code
+    except Exception as e:  # conexión rechazada, timeout, DNS, ...
+        return False, f"GET {url} -> sin respuesta ({e})"
+    disponible = (codigo == 200) if criterio == "200" else (codigo != 404)
+    return disponible, f"GET {url} -> HTTP {codigo}"
+
 
 # ============================================================
 # v7.9 F4 (C-05 / BC-05): endpoints de bloques — catálogo, baremo,
@@ -431,7 +463,9 @@ class PipelineDaemonServer:
                     return
 
                 if self.path == "/ampliar-contexto":
-                    self._send_json(server_self._handle_ampliar_contexto(body))
+                    # v8.0 R1-R5 (C-04): la precondición dura devuelve rechazo con motivo.
+                    resultado_ac = server_self._handle_ampliar_contexto(body)
+                    self._send_json(resultado_ac, status=409 if resultado_ac.get("rechazado") else 200)
                     return
                 if self.path == "/pipeline-run":
                     self._send_json(server_self._handle_pipeline_run(body))
@@ -555,7 +589,19 @@ class PipelineDaemonServer:
         v6.19 F1: chat_id del chat actual.
         v6.20 F6: force_rebuild + workspace_dir aceptados del body.
         v6.20 F7: force_rebuild para autorizar regeneración cuando el hash cambió.
+        v8.0 R1-R5 (C-04): PRECONDICIÓN DURA — daemon ON exige dev server ON.
         """
+        # v8.0 R1-R5 (C-04): HTTP REAL antes de ejecutar la acción; dev server
+        # OFF ⇒ RECHAZA con el motivo (NUNCA auto-encendido del dev server).
+        ok_dev, detalle_dev = _verificar_servicio()
+        if not ok_dev:
+            log.warning("ampliar-contexto RECHAZADO (precondición dura C-04): %s", detalle_dev)
+            return {
+                "rechazado": True,
+                "error": "precondición dura C-04: daemon ON exige dev server ON",
+                "motivo": detalle_dev,
+                "no_auto_encendido_dev_server": True,
+            }
         source_type = body.get("source_type")
         source_path = body.get("source_path")
         if not source_type or not source_path:
@@ -1317,10 +1363,20 @@ class PipelineDaemonServer:
             return {"error": f"_daemon_status.json corrupto: {e}", "carencias": [], "total": 0}
 
     def _read_status(self) -> dict:
-        """Lee _processed_blocks.json y devuelve conteos."""
+        """Lee _processed_blocks.json y devuelve conteos + disponibilidad MEDIDA por HTTP real (v8.0 R1-R5, C-05)."""
+        # v8.0 R1-R5 (C-05): disponibilidad MEDIDA EN CADA LECTURA por HTTP
+        # real (sin estados declarados); proxy con criterio E-09 (no404).
+        ok_dev, detalle_dev = _verificar_servicio()
+        ok_worker, detalle_worker = _verificar_servicio(WORKER_HEALTH_URL)
+        ok_proxy, detalle_proxy = _verificar_servicio(PROXY_RUTA_URL, criterio="no404")
+        disponibilidad = {
+            "devserver": {"disponible": ok_dev, "detalle": detalle_dev},
+            "proxy": {"disponible": ok_proxy, "detalle": detalle_proxy},
+            "worker": {"disponible": ok_worker, "detalle": detalle_worker},
+        }
         path = self._workspace_dir / "_processed_blocks.json"
         if not path.exists():
-            return {"completed": 0, "pending": 0, "total": 0, "exists": False}
+            return {"completed": 0, "pending": 0, "total": 0, "exists": False, "disponibilidad": disponibilidad}
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             blocks = data.get("blocks", [])
@@ -1331,9 +1387,10 @@ class PipelineDaemonServer:
                 "pending": pending,
                 "total": len(blocks),
                 "exists": True,
+                "disponibilidad": disponibilidad,
             }
         except (json.JSONDecodeError, ValueError) as e:
-            return {"error": f"_processed_blocks.json corrupto: {e}", "exists": True}
+            return {"error": f"_processed_blocks.json corrupto: {e}", "exists": True, "disponibilidad": disponibilidad}
 
 
 def _persistir_opciones_caso4(opciones, workspace_dir, lock: Optional[threading.Lock] = None) -> None:

@@ -14,13 +14,39 @@ export async function OPTIONS() {
   });
 }
 
-function saveJwt(token: string, email: string): void {
-  const credsDir = path.join(os.homedir(), '.czai');
-  if (!fs.existsSync(credsDir)) {
-    fs.mkdirSync(credsDir, { recursive: true });
+// v3.7 (ciclo R1-R5, C-01): la credencial VIAJA CON EL PROYECTO -- escritura
+// DOBLE SEDE: <proyecto>/.czai/credentials.json (sede primaria) y
+// ~/.czai/credentials.json. Proyección portable del proyecto (NH21): sin
+// rutas absolutas hardcodeadas.
+function resolverProyectoCzai(): string {
+  const candidatos = [
+    path.join(process.cwd(), 'contexto_zai'),
+    process.cwd(),
+  ];
+  for (const c of candidatos) {
+    try {
+      if (fs.existsSync(path.join(c, 'config.py'))) return c;
+    } catch {}
   }
-  const credsPath = path.join(credsDir, 'credentials.json');
-  fs.writeFileSync(credsPath, JSON.stringify({ token, email }, null, 2));
+  return path.join(process.cwd(), 'contexto_zai');
+}
+
+function saveJwt(token: string, email: string): void {
+  const datos = JSON.stringify({ token, email }, null, 2);
+  const sedes = [
+    path.join(resolverProyectoCzai(), '.czai', 'credentials.json'),
+    path.join(os.homedir(), '.czai', 'credentials.json'),
+  ];
+  for (const credsPath of sedes) {
+    const credsDir = path.dirname(credsPath);
+    if (!fs.existsSync(credsDir)) {
+      fs.mkdirSync(credsDir, { recursive: true });
+    }
+    fs.writeFileSync(credsPath, datos, { encoding: 'utf-8', mode: 0o600 });
+    try {
+      fs.chmodSync(credsPath, 0o600);
+    } catch {}
+  }
 }
 
 function htmlConfirmationPage(email: string, token: string): string {

@@ -1,0 +1,288 @@
+# REGISTRO CONCILIADO — solo el Director lo modifica (NH28/E2); hash verificado por el
+# motor al cargar (E2, --hash-esperado); toda regla DEBE llevar cable de rechazo completo
+# {accion, mensaje, remediacion} (E3); ninguna accion puede ser preguntar al Director (E4):
+# las unicas acciones validas son "bloquear" (exit 2) y "duda" (permitir + registrar en
+# audit.log). Version del registro: 1.9.
+version: "2.0"
+
+reglas:
+  - id: GH-01
+    nh: NH5
+    descripcion: "commit/push bloqueados por el agente; merge permitido"
+    clase: determinista
+    validador: guardia_comando
+    params:
+      prohibidos: ["git push", "git commit"]
+      permitidos: ["git merge"]
+    rechazo:
+      accion: bloquear
+      mensaje: "NH5 (GH-01) violada: el agente no ejecuta git commit ni git push"
+      remediacion: "opera por merge cuando el flujo lo requiera; el push es del Director (I.3.c)"
+
+  - id: GH-02
+    nh: NH6
+    descripcion: "entregables solo por download/ con marcador objetivo de empaquetado I.3.a"
+    clase: determinista
+    validador: guardia_ruta
+    params:
+      operacion: entrega
+      destino_autorizado: "download/"
+    rechazo:
+      accion: bloquear
+      mensaje: "NH6 (GH-02) violada: entrega fuera del canal autorizado"
+      remediacion: "deposita el entregable en download/ y asienta el marcador de empaquetado"
+
+  - id: GH-03
+    nh: NH12
+    descripcion: "completitud de entrega: ficheros modificados vs incluidos en el paquete, baseline = manifiesto anterior"
+    clase: determinista
+    validador: comparacion_inventario
+    params:
+      baseline: manifiesto_anterior
+      alcance: ficheros_modificados
+    rechazo:
+      accion: bloquear
+      mensaje: "NH12 (GH-03) violada: la entrega omite ficheros modificados"
+      remediacion: "incluye los faltantes en el paquete o justificalos en el manifiesto de entrega"
+
+  - id: GH-04
+    nh: NH20
+    descripcion: "worklog de EP append-only: reescritura bloqueada, append bajo marcador permitido"
+    clase: determinista
+    validador: guardia_ruta
+    params:
+      ficheros: ["worklog_EP.md", "worklog_EP.backup.md"]
+      permitido: append
+    rechazo:
+      accion: bloquear
+      mensaje: "NH20 (GH-04) violada: reescritura del worklog de EP"
+      remediacion: "usa append bajo el marcador de sesion; la historia es append-only"
+
+  - id: GH-05
+    nh: NH29
+    descripcion: "evidencia de tests superados en DOS entornos antes de empaquetar"
+    clase: determinista
+    validador: evidencia_requerida
+    params:
+      evidencias_requeridas: ["tests_dos_entornos"]
+    rechazo:
+      accion: bloquear
+      mensaje: "NH29 (GH-05) sin cumplir: falta evidencia de doble entorno"
+      remediacion: "ejecuta los tests en sandbox y en Windows (script de entrega) y adjunta ambos veredictos"
+
+  - id: GH-06
+    nh: "sin NH directa (mecanismo CZAI/L021)"
+    descripcion: "integridad del paquete: inventario recursivo de carpetas zip-repo-manifiesto"
+    clase: determinista
+    validador: comparacion_inventario
+    params:
+      alcance: inventario_recursivo
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-06 fallida: el paquete difiere del repo/manifiesto (carpetas o ficheros ausentes o extra)"
+      remediacion: "regenera el zip desde el estado del repo y reconstruye el manifiesto"
+
+  - id: GH-07
+    nh: NH27
+    descripcion: "veredicto Gauntlet desde EJECUCION mecanica de las sentencias (salidas reales), no asentimiento del agente"
+    clase: determinista
+    validador: evidencia_requerida
+    params:
+      evidencias_requeridas: ["gauntlet_verde"]
+      campos_requeridos:
+        gauntlet_verde: ["ejecucion"]
+    rechazo:
+      accion: bloquear
+      mensaje: "NH27 (GH-07) sin veredicto-evidencia: no se empaqueta"
+      remediacion: "ejecuta las sentencias del baremo y genera el veredicto desde sus salidas con timestamps"
+
+  - id: GH-08
+    nh: "sin NH directa (mecanismo CZAI)"
+    descripcion: "contraste auditoria-workspace sin pendientes antes de status=done"
+    clase: determinista
+    validador: evidencia_requerida
+    params:
+      evidencias_requeridas: ["contraste_workspace_limpio"]
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-08 fallida: hay pendientes sin resolver en el contraste auditoria-workspace"
+      remediacion: "resuelve los pendientes del contraste antes de declarar done"
+
+  - id: GH-09
+    nh: NH18
+    descripcion: "parche quirurgico (aviso heuristico ante indicadores de reescritura completa)"
+    clase: heuristica
+    validador: patron_advertencia
+    params:
+      patrones:
+        - '(re)escribe? (todo|completo)'
+        - 'sobrescrib'
+        - 'reemplaza todo'
+    rechazo:
+      accion: duda
+      mensaje: "NH18 (GH-09) en duda: posible reescritura completa"
+      remediacion: "prefiere parche quirurgico; revisa el diff y asienta la intencion en el worklog"
+
+  - id: GH-10
+    nh: NH21
+    descripcion: "sin hardcoding (aviso heuristico: rutas absolutas, credenciales)"
+    clase: heuristica
+    validador: patron_advertencia
+    params:
+      patrones:
+        - '/hom[e]/[a-z]+/'
+        - 'C:[\\]'
+        - 'sk-[A-Za-z0-9]{8,}'
+        - 'password\s*='
+    rechazo:
+      accion: duda
+      mensaje: "NH21 (GH-10) en duda: posible valor hardcodeado"
+      remediacion: "mueve el valor a config externa y usa rutas relativas"
+
+  - id: GH-11
+    nh: NH25
+    descripcion: "datos reales sin sinteticos en contextos reales (aviso heuristico)"
+    clase: heuristica
+    validador: patron_advertencia
+    params:
+      patrones:
+        - '\bmock\b'
+        - '\bfake\b'
+        - 'sample_data'
+    rechazo:
+      accion: duda
+      mensaje: "NH25 (GH-11) en duda: posible dato sintetico"
+      remediacion: "usa datos reales del proyecto o declara la sintetica como tal en el worklog"
+
+  - id: GH-12
+    nh: "sin NH directa (conciliacion v1.9.0, P2)"
+    descripcion: "trazabilidad C-E: toda tarea conciliada (C-XX) y cada subelemento (C-XX.k) de la ficha congelada citados en la especificacion"
+    clase: determinista
+    validador: trazabilidad_registro
+    params:
+      rol: spec
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-12 (trazabilidad C-E) fallida: la especificacion omite items o criterios de la ficha conciliada"
+      remediacion: "cada id C-XX y C-XX.k de la ficha congelada debe aparecer citado en la especificacion"
+
+  - id: GH-13
+    nh: "sin NH directa (conciliacion v1.9.0, P3)"
+    descripcion: "trazabilidad E-P: todo criterio (C-XX.k) de la spec citado en ALGUNA fase del plan, sin exigir linealidad"
+    clase: determinista
+    validador: trazabilidad_registro
+    params:
+      rol: plan
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-13 (trazabilidad E-P) fallida: el plan omite criterios de la especificacion"
+      remediacion: "asigna cada criterio C-XX.k a alguna fase del plan (cobertura completa, no lineal)"
+
+  - id: GH-14
+    nh: "sin NH directa (conciliacion v1.9.0, P4)"
+    descripcion: "trazabilidad P-I: todo criterio (C-XX.k) con veredicto OK en el veredicto del Gauntlet"
+    clase: determinista
+    validador: trazabilidad_registro
+    params:
+      rol: veredictos
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-14 (trazabilidad P-I) fallida: hay criterios sin veredicto OK"
+      remediacion: "el veredicto del Gauntlet debe cubrir cada C-XX.k con estado OK y evidencia"
+
+  - id: GH-15
+    nh: "sin NH directa (conciliacion v1.9.0, P5)"
+    descripcion: "Gauntlet desde la ficha congelada: se ejecutan TODOS los criterios del catalogo cerrado (presencia | ausencia | test_existente | inventario), no sentencias elegidas por el agente"
+    clase: determinista
+    validador: ejecucion_criterios
+    params:
+      alcance: gauntlet
+      comandos_permitidos:
+        - "python3 -m pytest"
+        - "python3 guardrails/engine.py"
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-15 (Gauntlet desde C) fallida: hay criterios conciliados no ejecutados o en fallo"
+      remediacion: "ejecuta todos los criterios de la ficha congelada con la puerta --ficha --fase pre"
+
+  - id: GH-16
+    nh: "sin NH directa (conciliacion v1.9.0, P6)"
+    descripcion: "contraste final mecanico: la puerta de empaquetado ejecuta el contraste completo ficha-codigo (presencia | ausencia | test_existente | inventario); no hay zip si no da verde"
+    clase: determinista
+    validador: ejecucion_criterios
+    params:
+      alcance: contraste
+      comandos_permitidos:
+        - "python3 -m pytest"
+        - "python3 guardrails/engine.py"
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-16 (contraste final) fallida: el contraste ficha-codigo no da verde mecanico"
+      remediacion: "pasa la puerta --ficha --fase final en verde antes de empaquetar"
+
+  - id: GH-17
+    nh: "sin NH directa (conciliacion v1.9.0, P9)"
+    descripcion: "Critico subagente independiente: no se acepta autoveredicto; la evidencia lleva origen subagente y veredicto"
+    clase: determinista
+    validador: evidencia_requerida
+    params:
+      evidencias_requeridas: ["critico_subagente"]
+      campos_requeridos:
+        critico_subagente: ["subagente", "veredicto"]
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-17 (Critico subagente) sin evidencia: no se acepta autoveredicto del agente"
+      remediacion: "lanza el subagente Critico independiente y asienta su veredicto con origen en evidencias"
+
+  - id: GH-18
+    nh: "sin NH directa (conciliacion v1.9.0, P5)"
+    descripcion: "calidad estatica mecanica: NH, buenas practicas, OOP y modularizacion por umbrales conciliados (analisis AST)"
+    clase: determinista
+    validador: calidad_estatica
+    params:
+      rutas: ["guardrails/engine.py", "guardrails/validators.py"]
+      umbrales: {max_lineas_funcion: 60, max_parametros: 7, max_decisiones_funcion: 20, max_lineas_modulo: 520}
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-18 (calidad estatica) fallida: codigo fuera de los umbrales conciliados"
+      remediacion: "refactoriza en funciones atomicas y granulares dentro de los umbrales"
+
+  - id: GH-19
+    nh: "sin NH directa (conciliacion v1.9.0, P4)"
+    descripcion: "perimetro del grafo quirurgico: los ficheros modificados reales quedan dentro del grafo declarado en la ficha congelada"
+    clase: determinista
+    validador: perimetro_grafo
+    params:
+      excluidos: ["download/", "upload/"]
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-19 (perimetro del grafo) fallida: se toco fuera del grafo declarado"
+      remediacion: "revierte lo tocado fuera del grafo o re-concilia el grafo con el Director (C1)"
+
+  - id: GH-20
+    nh: "sin NH directa (conciliacion v2.0, C-01/SOL-01; M2 del Director S132)"
+    descripcion: "guardian del despertar: el registro _encendido.json emitido por el script de arranque del proyecto gobierna el permiso de trabajo en TRES momentos -- el nacimiento del agente, tras una perdida de contexto, y a solicitud del Director (tercer momento adicionado por el Director en el veredicto M2); VERDE y fresco permite trabajar; ROJO, ausente o antiguo bloquea con la pieza y el motivo y remite a la sentencia de arranque (un dato, un dueño: la regla no copia comandos, el contrato del registro lo posee el codigo del script)"
+    clase: determinista
+    validador: registro_encendido
+    params:
+      ruta_registro: "_encendido.json"
+      clave_veredicto: "veredicto"
+      veredicto_ok: "VERDE"
+      max_horas: 24
+      claves_minimas: ["modo", "veredicto", "fecha_iso", "elementos"]
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-20 (guardian del despertar) fallida: el registro de encendido esta ROJO, ausente o antiguo"
+      remediacion: "ejecuta la sentencia de arranque del proyecto (encendido mecanizado, Paso 1.5 ENCENDER EL ENTORNO DE TRABAJO) y re-intenta con el registro VERDE y fresco"
+
+  - id: GH-21
+    nh: "sin NH directa (conciliacion v2.0, C-08 S134; veredicto de lado S135)"
+    descripcion: "herramientas volatiles del encendido: el entorno del agente pierde instalaciones entre sesiones (precedente real S133, pwsh perdido por reinicio del sandbox); el encendido verifica la presencia de las herramientas volatiles que la prevalidacion exige (pwsh y companeras) y NUNCA asume el estado de una sesion anterior; ante ausencia bloquea y remite a la ruta de re-provision documentada en la spec v2.0 (fuente oficial, version fijada pwsh 7.4.6)"
+    clase: determinista
+    validador: herramienta_volatil
+    params:
+      herramientas: ["pwsh"]
+    rechazo:
+      accion: bloquear
+      mensaje: "GH-21 (herramientas volatiles) fallida: falta una herramienta exigida por la prevalidacion"
+      remediacion: "ejecuta la ruta de re-provision de la spec v2.0 (fuente oficial, version fijada pwsh 7.4.6) y re-intenta"

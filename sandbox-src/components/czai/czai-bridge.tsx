@@ -24,16 +24,52 @@ import {
   PlayCircle,
   MousePointerClick,
   AlertCircle,
+  Power,
+  RefreshCw,
 } from 'lucide-react';
 import { parseJwtFromHash } from '@/lib/czai/bookmarklet';
 
 type BridgeState = 'idle' | 'receiving' | 'success' | 'error';
+
+// -- Plano de control (C-04/C-05, ciclo R1-R5): tipos locales de la UI --
+// (NO importan la librería src/lib/czai/control-plane.ts: usa node builtins
+// y un componente cliente no puede empaquetarlos — la UI consume la ruta
+// /api/czai/control/status. 4 elementos, SIN N3: el N3 lo lanza el propio
+// agente y jamás aparece en la botonera.)
+type ElementoPlano = 'devserver' | 'proxy' | 'worker' | 'daemon';
+type MedicionUI = { disponible: boolean; codigo: number | null; detalle: string };
+type EntradaRegistroUI = {
+  ts: string;
+  elemento: string;
+  accion: string;
+  resultado: string;
+  motivo: string;
+  detalle?: string;
+};
+type EstadoPlanoUI = {
+  medido_en: string;
+  real: Record<ElementoPlano, MedicionUI>;
+  deseado: Record<ElementoPlano, 'ON' | 'OFF'>;
+  reconciliando: Record<ElementoPlano, boolean>;
+  registro: EntradaRegistroUI[];
+};
+const ELEMENTOS_PLANO: ElementoPlano[] = ['devserver', 'proxy', 'worker', 'daemon'];
+const NOMBRE_ELEMENTO: Record<ElementoPlano, string> = {
+  devserver: 'Dev server (3000)',
+  proxy: 'Proxy APA N2 (3000)',
+  worker: 'Worker N1 (8090)',
+  daemon: 'Daemon (8088)',
+};
+const REFRESCO_PLANO_MS = 8000;
 
 export function CzaiBridge() {
   const [state, setState] = useState<BridgeState>('idle');
   const [jwtStatus, setJwtStatus] = useState<{ needs_jwt: boolean; email?: string } | null>(null);
   const [showSource, setShowSource] = useState(false);
   const [showTroubleshooting, setShowTroubleshooting] = useState(false);
+  const [plano, setPlano] = useState<EstadoPlanoUI | null>(null);
+  const [planoAccionEnCurso, setPlanoAccionEnCurso] = useState<ElementoPlano | null>(null);
+  const [showRegistroPlano, setShowRegistroPlano] = useState(false);
   const processedHash = useRef<string | null>(null);
   const isConnected = jwtStatus != null && !jwtStatus.needs_jwt;
 
@@ -153,6 +189,54 @@ export function CzaiBridge() {
       toast.error('No se pudo verificar el estado');
     }
   }, []);
+
+  // -- Plano de control: carga + refresco cada 8 s (disponibilidad medida) --
+  const cargarPlano = useCallback(async () => {
+    try {
+      const res = await fetch('/api/czai/control/status', { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.real && data.deseado) setPlano(data as EstadoPlanoUI);
+    } catch {
+      // sin cambios: la siguiente iteración reintenta (la medición es real)
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarPlano();
+    const id = setInterval(cargarPlano, REFRESCO_PLANO_MS);
+    return () => clearInterval(id);
+  }, [cargarPlano]);
+
+  const handlePlanoAccion = useCallback(
+    async (elemento: ElementoPlano) => {
+      if (!plano) return;
+      const accion = plano.deseado[elemento] === 'ON' ? 'off' : 'on';
+      setPlanoAccionEnCurso(elemento);
+      try {
+        const res = await fetch('/api/czai/control/set', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elemento, accion }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          toast.success(`${NOMBRE_ELEMENTO[elemento]}: ${accion.toUpperCase()} aplicado`, {
+            description: String(data.detalle || '').slice(0, 140),
+          });
+        } else {
+          toast.error(`${NOMBRE_ELEMENTO[elemento]}: acción rechazada`, {
+            description: String(data.motivo || data.error || `HTTP ${res.status}`).slice(0, 160),
+          });
+        }
+      } catch (e) {
+        toast.error('Error de conexion con el plano', { description: String(e).slice(0, 140) });
+      } finally {
+        setPlanoAccionEnCurso(null);
+        cargarPlano();
+      }
+    },
+    [plano, cargarPlano],
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -486,6 +570,135 @@ export function CzaiBridge() {
             </Card>
           </>
         )}
+
+        {/* Tarjeta: Plano de control (C-04/C-05, ciclo R1-R5 v8.0) — 4 elementos,
+            SIN N3 (lo lanza el propio agente); disponibilidad MEDIDA por HTTP
+            real en cada lectura; un botón por elemento; el dev server jamás se
+            enciende/apaga desde aquí (precondición dura C-04); el proxy no se
+            muestra "reconciliando" (sigue al dev server — S40 c). */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Power className="w-5 h-5 text-emerald-500" />
+              Plano de control
+            </CardTitle>
+            <CardDescription>
+              Disponibilidad medida por HTTP real en cada lectura (refresco 8 s). Un botón por
+              elemento; el DESEADO vive en <span className="font-mono">.czai/plano_control.json</span>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {ELEMENTOS_PLANO.map((elemento) => {
+              const medido = plano?.real?.[elemento];
+              const disponible = medido?.disponible === true;
+              const deseado = plano?.deseado?.[elemento] ?? 'OFF';
+              const reconciliando = elemento !== 'proxy' && plano?.reconciliando?.[elemento] === true;
+              const accionPedida = deseado === 'ON' ? 'off' : 'on';
+              const devserverRojo = plano?.real?.devserver?.disponible !== true;
+              let deshabilitado = !plano || planoAccionEnCurso !== null;
+              if (!deshabilitado) {
+                if (elemento === 'devserver') deshabilitado = true; // precondición dura C-04
+                else if (accionPedida === 'off' && !disponible) deshabilitado = true; // nada vivo que apagar
+                else if (accionPedida === 'on' && devserverRojo && (elemento === 'proxy' || elemento === 'daemon'))
+                  deshabilitado = true; // el GATE lo rechazaría con 409
+              }
+              return (
+                <div
+                  key={elemento}
+                  className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-4 py-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
+                        disponible ? 'bg-emerald-500' : 'bg-red-500'
+                      }`}
+                      title={medido?.detalle || 'sin medición todavía'}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium flex items-center gap-2 flex-wrap">
+                        {NOMBRE_ELEMENTO[elemento]}
+                        {reconciliando && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0"
+                          >
+                            reconciliando
+                          </Badge>
+                        )}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate max-w-[16rem] sm:max-w-xs">
+                        {medido ? medido.detalle : 'midiendo...'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Badge
+                      variant="secondary"
+                      className={
+                        disponible
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20'
+                      }
+                    >
+                      {disponible ? 'ON' : 'OFF'}
+                    </Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={deshabilitado}
+                      onClick={() => handlePlanoAccion(elemento)}
+                      title={
+                        elemento === 'devserver'
+                          ? 'Precondición dura C-04: el dev server jamás se enciende ni apaga desde la botonera'
+                          : undefined
+                      }
+                    >
+                      {planoAccionEnCurso === elemento ? (
+                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                      ) : (
+                        <Power className="w-4 h-4 mr-1.5" />
+                      )}
+                      {accionPedida === 'on' ? 'Encender' : 'Apagar'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => setShowRegistroPlano(!showRegistroPlano)}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {showRegistroPlano ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                Registro de operaciones del plano
+              </button>
+              <button
+                onClick={cargarPlano}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Medir ahora
+              </button>
+            </div>
+            {showRegistroPlano && (
+              <div className="rounded-lg border border-border/60 bg-muted/20 p-3 max-h-56 overflow-y-auto space-y-2">
+                {(plano?.registro?.length ?? 0) === 0 ? (
+                  <p className="text-xs text-muted-foreground">Sin operaciones registradas todavía.</p>
+                ) : (
+                  plano!.registro.map((e, i) => (
+                    <div key={`${e.ts}-${i}`} className="text-xs border-b border-border/40 pb-1.5 last:border-0">
+                      <p className="font-mono">
+                        [{e.ts}] {e.elemento} {e.accion.toUpperCase()} → {e.resultado}
+                      </p>
+                      <p className="text-muted-foreground">{e.motivo}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </main>
 
       {/* Footer sticky */}
@@ -503,3 +716,5 @@ export function CzaiBridge() {
     </div>
   );
 }
+
+export default CzaiBridge;
