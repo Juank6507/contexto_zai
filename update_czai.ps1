@@ -76,7 +76,7 @@ $ErrorActionPreference = "Stop"
 # ============================================================
 
 $NombreProyecto    = "contexto_zai"           # p. ej. APA
-$VersionEntrega    = "8.0"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
+$VersionEntrega    = "8.1"           # p. ej. 1.0 (debe cuadrar con el manifiesto)
 $RutaLocalProyecto = "C:\Python\Proyectos\contexto_zai"       # raiz local del repo del proyecto
 $RepoGitHub        = "https://github.com/Juank6507/contexto_zai.git"      # URL del repo del proyecto (fichero de entornos)
 $RamaPrincipal     = "main"            # p. ej. main
@@ -113,14 +113,14 @@ $ArchivosRequeridos = @(
 
 # (b) Funcionamiento en Windows: sentencias de prueba y tests E2E (datos reales, R4/NH25)
 $SentenciasPrueba = @(
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('client/credential_manager.py').read_text(encoding='utf-8'); assert 'v3.7' in src and 'relaxed' in src and 'PROJECT_CREDENTIALS_FILE' in src; print('OK C-01 credential_manager v3.7 cascada')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import sys; sys.path.insert(0,'..'); from contexto_zai.config import PROJECT_CREDENTIALS_FILE; import pathlib; assert pathlib.Path(str(PROJECT_CREDENTIALS_FILE)).name=='credentials.json' and '.czai' in str(PROJECT_CREDENTIALS_FILE); print('OK C-01 sede del proyecto portable:', PROJECT_CREDENTIALS_FILE)`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; assert P('sandbox-src/lib/czai/control-plane.ts').exists() and P('sandbox-src/api/czai/control/status/route.ts').exists() and P('sandbox-src/api/czai/control/set/route.ts').exists(); src=P('sandbox-src/lib/czai/control-plane.ts').read_text(encoding='utf-8'); assert 'ELEMENTOS' in src and chr(39)+'devserver'+chr(39)+', '+chr(39)+'proxy'+chr(39)+', '+chr(39)+'worker'+chr(39)+', '+chr(39)+'daemon' in src; print('OK C-04/C-05 plano de control 4 elementos')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('sandbox-src/api/czai/control/set/route.ts').read_text(encoding='utf-8'); assert '409' in src and ('RECHAZO' in src or 'rechazo' in src); print('OK C-04 rechazo con motivo (no auto-encendido del dev server)')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('mini-services/pipeline-daemon/index.py').read_text(encoding='utf-8'); assert 'DEVSERVER_URL' in src and '_verificar_servicio' in src; print('OK C-04/C-05 guardia del daemon por HTTP real')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import hashlib; h=hashlib.sha256(open('guardrails/registros/registro_conciliacion_contexto_zai_R1-R5.yaml','rb').read()).hexdigest(); assert h=='261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a', h; print('OK ficha congelada firma', h[:16])`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; assert P('guardrails/engine.py').exists() and P('guardrails/validators.py').exists() and P('guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml').exists() and P('guardrails/registros/evidencias_contexto_zai_R1-R5.yaml').exists(); print('OK motor guardrails en el proyecto')`"",
-    "cd /d $RutaLocalProyecto && python -c `"import pathlib as P; src=P('sandbox-src/components/czai/czai-bridge.tsx').read_text(encoding='utf-8'); assert 'Plano de control' in src; print('OK botonera con tarjeta Plano de control')`""
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('client/credential_manager.py'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = 'v3.7' in _src; _b = 'relaxed' in _src; _c = 'PROJECT_CREDENTIALS_FILE' in _src; _ok = _a and _b and _c; _diag = f'existe={_p.exists()} v3.7={_a} relaxed={_b} PROJECT_CREDENTIALS_FILE={_c}'; _msg = 'OK C-01 credential_manager v3.7 cascada' if _ok else f'FALLO C-01 credential_manager: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; import subprocess, sys; _cod = 'import sys; sys.path.insert(0, chr(46)+chr(46)); from contexto_zai.config import PROJECT_CREDENTIALS_FILE as _f; print(_f.name, chr(46)+chr(99)+chr(122)+chr(97)+chr(105) in str(_f))'; _r = subprocess.run([sys.executable, '-c', _cod], capture_output=True, text=True); _ok = (_r.returncode == 0 and 'credentials.json' in _r.stdout and 'True' in _r.stdout); _diag = f'rc={_r.returncode} err={_r.stderr.strip()[:200]}'; _msg = 'OK C-01 sede del proyecto portable' if _ok else f'FALLO C-01 sede portable: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _lib = P('sandbox-src/lib/czai/control-plane.ts'); _st = P('sandbox-src/api/czai/control/status/route.ts'); _se = P('sandbox-src/api/czai/control/set/route.ts'); _src = _lib.read_text(encoding='utf-8') if _lib.exists() else ''; _lst = chr(39)+'devserver'+chr(39)+', '+chr(39)+'proxy'+chr(39)+', '+chr(39)+'worker'+chr(39)+', '+chr(39)+'daemon'; _a = 'ELEMENTOS' in _src; _b = _lst in _src; _ok = _st.exists() and _se.exists() and _a and _b; _diag = f'lib={_lib.exists()} status={_st.exists()} set={_se.exists()} ELEMENTOS={_a} lista4={_b}'; _msg = 'OK C-04/C-05 plano de control 4 elementos' if _ok else f'FALLO C-04/C-05 plano de control: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('sandbox-src/api/czai/control/set/route.ts'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = '409' in _src; _b = ('RECHAZO' in _src or 'rechazo' in _src); _ok = _a and _b; _diag = f'existe={_p.exists()} tiene409={_a} tieneRECHAZO={_b}'; _msg = 'OK C-04 rechazo con motivo (no auto-encendido del dev server)' if _ok else f'FALLO C-04 rechazo: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('mini-services/pipeline-daemon/index.py'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = 'DEVSERVER_URL' in _src; _b = '_verificar_servicio' in _src; _ok = _a and _b; _diag = f'existe={_p.exists()} DEVSERVER_URL={_a} _verificar_servicio={_b}'; _msg = 'OK C-04/C-05 guardia del daemon por HTTP real' if _ok else f'FALLO C-04/C-05 guardia daemon: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"import hashlib; from pathlib import Path as P; _p = P('guardrails/registros/registro_conciliacion_contexto_zai_R1-R5.yaml'); _h = hashlib.sha256(_p.read_bytes()).hexdigest() if _p.exists() else 'AUSENTE'; _ok = (_h == '261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a'); _diag = f'existe={_p.exists()} sha={_h[:24]}'; _msg = 'OK ficha congelada firma 261a7937da533627' if _ok else f'FALLO ficha congelada: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _e = P('guardrails/engine.py'); _v = P('guardrails/validators.py'); _g = P('guardrails/registros/veredicto_gauntlet_contexto_zai_R1-R5.yaml'); _d = P('guardrails/registros/evidencias_contexto_zai_R1-R5.yaml'); _ok = _e.exists() and _v.exists() and _g.exists() and _d.exists(); _diag = f'engine={_e.exists()} validators={_v.exists()} veredicto={_g.exists()} evidencias={_d.exists()}'; _msg = 'OK motor guardrails en el proyecto' if _ok else f'FALLO motor guardrails: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('sandbox-src/components/czai/czai-bridge.tsx'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = 'Plano de control' in _src; _ok = _a; _diag = f'existe={_p.exists()} tienePlanoDeControl={_a}'; _msg = 'OK botonera con tarjeta Plano de control' if _ok else f'FALLO botonera: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`""
 )
 $TestsE2E = @(
     "cd /d $RutaLocalProyecto && python -m pytest tests/test_credencial_proyecto_v80.py tests/test_plano_control_v80.py tests/test_precondicion_daemon_v80.py -q",
@@ -132,24 +132,24 @@ $CondicionesPrevias = @(
     "python --version",
     "git --version",
     "python -m pytest --version",
-    "python -c `"import sys; assert sys.version_info >= (3, 9); print('python OK')`""
+    "cd /d $RutaLocalProyecto && python -c `"import sys; assert sys.version_info >= (3, 9); print('OK python >= 3.9')`""
 )
 
 # (b-bis) PORTABILIDAD DUAL (NH29, v1.7): checklist ENUMERADA P1-P6; un comando por item,
 # cada uno debe terminar en exit 0 para cumplir (verifica lo automatizable en Windows;
 # lo declarativo se instancia con la comprobacion que lo evidencia)
 $ComandosPortabilidad = @(
-    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('guardrails').rglob('*.py')) if b'C:\Users\' in p.read_bytes() or b'/home/z/my-project' in p.read_bytes()]; assert not bad, bad; print('OK P1 motor sin rutas absolutas de un solo entorno')`"",
-    "python -c `"import pathlib as P; src=P('sandbox-src/lib/czai/control-plane.ts').read_text(encoding='utf-8'); assert 'process.cwd()' in src; print('OK P2 rutas relativas primero (cwd) con fallback declarado')`"",
-    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('sandbox-src').rglob('*.ts'))+list(P('sandbox-src').rglob('*.tsx')) if p.read_bytes().startswith(b'\xef\xbb\xbf')]; assert not bad, bad; print('OK P3 UTF-8 sin BOM')`"",
-    "python -c `"import pathlib as P; bad=[str(p) for p in list(P('sandbox-src').rglob('*.ts'))+list(P('sandbox-src').rglob('*.tsx')) if b'\r\n' in p.read_bytes()]; assert not bad, bad; print('OK P4 fines de linea LF')`"",
-    "python -c `"import pathlib as P; assert P('tests/test_credencial_proyecto_v80.py').exists() and 'tmp_path' in P('tests/test_credencial_proyecto_v80.py').read_text(encoding='utf-8'); print('OK P5 sentencias y tests python multiplataforma')`"",
-    "python -c `"print('OK P6 sin comandos exclusivos de un solo entorno en el baremo')`""
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _sep = bytes([92]); _malas = [str(_p) for _p in list(P('guardrails').rglob('*.py')) if (b'C:' + _sep + b'Users' + _sep) in _p.read_bytes() or b'/home/z/my-project' in _p.read_bytes()]; _ok = not _malas; _diag = repr(_malas)[:200]; _msg = 'OK P1 motor sin rutas absolutas de un solo entorno' if _ok else f'FALLO P1 rutas absolutas: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('sandbox-src/lib/czai/control-plane.ts'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = 'process.cwd()' in _src; _ok = _a; _diag = f'existe={_p.exists()} tieneProcessCwd={_a}'; _msg = 'OK P2 rutas relativas primero (cwd) con fallback declarado' if _ok else f'FALLO P2 cwd: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _malas = [str(_p) for _p in list(P('sandbox-src').rglob('*.ts')) + list(P('sandbox-src').rglob('*.tsx')) if _p.read_bytes().startswith(bytes([239, 187, 191]))]; _ok = not _malas; _diag = repr(_malas)[:200]; _msg = 'OK P3 UTF-8 sin BOM' if _ok else f'FALLO P3 BOM: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _malas = [str(_p) for _p in list(P('sandbox-src').rglob('*.ts')) + list(P('sandbox-src').rglob('*.tsx')) if bytes([13, 10]) in _p.read_bytes()]; _ok = not _malas; _diag = repr(_malas)[:200]; _msg = 'OK P4 fines de linea LF' if _ok else f'FALLO P4 CRLF: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"from pathlib import Path as P; _p = P('tests/test_credencial_proyecto_v80.py'); _src = _p.read_text(encoding='utf-8') if _p.exists() else ''; _a = 'tmp_path' in _src; _ok = _p.exists() and _a; _diag = f'existe={_p.exists()} usaTmpPath={_a}'; _msg = 'OK P5 sentencias y tests python multiplataforma' if _ok else f'FALLO P5 tests: {_diag}'; print(_msg); raise SystemExit(0 if _ok else 1)`"",
+    "cd /d $RutaLocalProyecto && python -c `"print('OK P6 sin comandos exclusivos de un solo entorno en el baremo')`""
 )
 
 # Lo no automatizable queda senalado y escala (R5): cada item con su razon y quien lo valida
 $NoAutomatizable = @(
-    "Disponibilidad medida y GATE con servicios vivos (daemon 8088, worker 8090, dev server 3000) | exigen el entorno del proyecto en marcha; en Windows la validacion es de presencia de fuentes + tests unitarios | Director con el preview activo (GET /api/czai/control/status)",
+    "Disponibilidad medida y GATE con servicios vivos (daemon 8088, worker 8090, dev server 3000) | exigen el entorno del proyecto en marcha; en Windows la validacion es de presencia de fuentes + tests unitarios (los tests v8.1 saltan con motivo honesto si los servicios no estan encendidos) | Director con el preview activo (GET /api/czai/control/status)",
     "Evidencias #2/#3/#4 del baremo C9 (tunel T2, reinicio de la PC, contrato N0) | dependen de la instalacion del Director en su PC (servicio C + Tailscale Funnel + .env con MB_N0_TOKEN y MB_REQUIRE_TOKEN=1) | Director + CZAI (comprobacion conjunta desde el sandbox)",
     "Push a GitHub (pasos 11-12 del script) | exige las credenciales git del Director | Director (el script lo ejecuta tras veredicto APROBADO)",
     "Aclaraciones C4 (a) dos pilas o mismo arnes con N3 doble; (b) quien consume el N0 | decision del Director pendiente, no bloqueante | Director",
@@ -160,7 +160,7 @@ $NoAutomatizable = @(
 $RutaRetornoConsolidado = "retorno/documento_consolidado.md"
 
 # Fuente de datos reales de la validacion (R4/NH25): declarar SIEMPRE
-$FuenteDatos = "servicios reales del proyecto (dev server 3000, daemon 8088, worker 8090), archivos reales del repo (worklog, ficha congelada con SHA256, registros del plano) y JWT de formato real generado en prueba (nunca la credencial del Director)"           # p. ej. base de datos del proyecto, fixtures reales, API real
+$FuenteDatos = "servicios reales del proyecto (dev server 3000, daemon 8088, worker 8090), archivos reales del repo (worklog, ficha congelada con SHA256, registros del plano) y JWT de formato real generado en prueba (nunca la credencial del Director); los tests v8.1 declaran skip honesto cuando los servicios no estan encendidos en el entorno"           # p. ej. base de datos del proyecto, fixtures reales, API real
 
 # ============================================================
 #  FUNCIONES AUXILIARES

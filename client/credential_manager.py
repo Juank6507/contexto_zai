@@ -1,4 +1,4 @@
-# contexto_zai/client/credential_manager.py -- Gestiona el JWT del Director: persiste, valida, pide si falta (v3.7).
+# contexto_zai/client/credential_manager.py -- Gestiona el JWT del Director: persiste, valida, pide si falta (v3.8, endurecimiento dual de sedes).
 """Gestor de credenciales JWT del Director (v3.7, ciclo R1-R5 C-01).
 
 v3.7 -- la credencial VIAJA CON EL PROYECTO: lectura en CASCADA
@@ -9,6 +9,12 @@ home (~/.czai/credentials.json). save_jwt escribe AMBAS sedes con permisos
 strict=True conserva la conducta v3.6 (validación HTTP por chequeo contra
 /api/v1/auths/). estado() devuelve {ausente|guardada|invalida};
 delete_jwt borra TODAS las sedes; get_email y get_jwt leen en cascada.
+
+v3.8 -- el endurecimiento de las sedes es DUAL (fix ciclo v8.1): chmod 0600
+(stat) en POSIX; en Windows, icacls con /inheritance:r + /grant:r solo para
+el usuario actual, que es el equivalente REAL de 0600 — el stat de Windows
+no puede reflejar 0600 (st_mode siempre 0666/0444). La cascada v3.7
+(proyecto -> home) y la conducta relaxed/strict quedan intactas.
 
 v3.6 -- persiste el JWT, valida contra /api/v1/auths/ antes de usarlo.
 Si el JWT no existe o es inválido, el agente lo detecta y
@@ -52,6 +58,43 @@ from contexto_zai.client.zai_config import API_CONFIG
 from contexto_zai.config import CREDENTIALS_FILE, PROJECT_CREDENTIALS_FILE
 
 logger = logging.getLogger(__name__)
+
+
+def _endurecer_sede(sede: Path) -> None:
+    """v3.8: permisos equivalentes a 0600 en la sede, según el entorno.
+
+    POSIX: chmod 0600 (stat real). Windows: icacls elimina la herencia
+    (/inheritance:r) y concede acceso solo al usuario actual (/grant:r
+    <usuario>:(F)) — el equivalente real de 0600, porque el stat de Windows
+    no puede reflejar 0600. Es best-effort: si icacls o USERNAME no están
+    disponibles se registra y NO rompe save_jwt (la credencial ya quedó
+    escrita; el test v80 verifica el endurecimiento en cada entorno).
+    """
+    if _os.name == "nt":
+        import subprocess
+
+        usuario = _os.environ.get("USERNAME") or _os.environ.get("USER") or ""
+        if not usuario:
+            logger.warning("icacls omitido: sin USERNAME en el entorno (%s)", sede)
+            return
+        try:
+            proc = subprocess.run(
+                ["icacls", str(sede), "/inheritance:r", "/grant:r", usuario + ":(F)"],
+                capture_output=True, text=True, check=False, timeout=15,
+            )
+            if proc.returncode != 0:
+                logger.warning(
+                    "icacls no pudo endurecer %s: %s", sede,
+                    (proc.stderr or proc.stdout or "").strip()[:200],
+                )
+        except Exception as e:  # noqa: BLE001 -- endurecer es best-effort, jamás rompe save_jwt
+            logger.warning("icacls fallo en %s: %s", sede, e)
+        return
+    try:
+        sede.chmod(0o600)
+    except OSError:
+        # plataformas sin chmod efectivo: no rompe la escritura de la credencial
+        pass
 
 
 class CredentialManager:
@@ -120,7 +163,7 @@ class CredentialManager:
         return datos.get("token") if datos else None
 
     def save_jwt(self, jwt: str, email: str = "") -> None:
-        """v3.7: persiste el JWT en TODAS las sedes con permisos 0600.
+        """v3.8: persiste el JWT en TODAS las sedes con permisos equivalentes a 0600.
 
         La credencial del proyecto VIAJA CON EL PROYECTO: se escribe la sede
         del proyecto (<proyecto>/.czai/credentials.json) y la de home
@@ -137,12 +180,8 @@ class CredentialManager:
             try:
                 sede.parent.mkdir(parents=True, exist_ok=True)
                 sede.write_text(json.dumps(data, indent=2), encoding="utf-8")
-                # Permisos 0600 (solo legible por el usuario)
-                try:
-                    sede.chmod(0o600)
-                except OSError:
-                    # Windows no soporta chmod como Unix, ignora
-                    pass
+                # Endurecimiento dual v3.8: 0600 (POSIX) / icacls solo-usuario (Windows)
+                _endurecer_sede(sede)
                 escritas.append(str(sede))
             except OSError as e:
                 logger.warning("No se pudo escribir la sede %s: %s", sede, e)
@@ -322,13 +361,20 @@ if __name__ == "__main__":
         assert cm_cascada.fuente() is None
         print("[OK] T10 cascada vacia: estado=ausente, fuente=None")
 
-        # T11: save_jwt escribe AMBAS sedes con 0600
+        # T11: save_jwt escribe AMBAS sedes con el endurecimiento del entorno (v3.8)
         cm_cascada.save_jwt("eyJhbGciOi.eyJzdWIi.ckeSig", "director@czai")
         assert sede_proy.exists() and sede_home.exists()
-        import stat as _stat
-        assert _stat.S_IMODE(sede_proy.stat().st_mode) == 0o600
-        assert _stat.S_IMODE(sede_home.stat().st_mode) == 0o600
-        print("[OK] T11 save_jwt doble sede con 0600")
+        if _os.name == "nt":
+            import subprocess as _sp
+            for _sede in (sede_proy, sede_home):
+                _sal = _sp.run(["icacls", str(_sede)], capture_output=True, text=True).stdout
+                assert "(I)" not in _sal, "la herencia debe quedar eliminada: %s" % _sal
+                assert (_os.environ.get("USERNAME", "") or "") in _sal, "solo el usuario actual debe tener acceso: %s" % _sal
+        else:
+            import stat as _stat
+            assert _stat.S_IMODE(sede_proy.stat().st_mode) == 0o600
+            assert _stat.S_IMODE(sede_home.stat().st_mode) == 0o600
+        print("[OK] T11 save_jwt doble sede endurecida (%s)" % ("icacls" if _os.name == "nt" else "0600"))
 
         # T12: lectura en cascada con fuente=proyecto (la primaria gana)
         assert cm_cascada.get_jwt() == "eyJhbGciOi.eyJzdWIi.ckeSig"

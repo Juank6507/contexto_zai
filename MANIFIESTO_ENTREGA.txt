@@ -1,23 +1,20 @@
-# Manifiesto de entrega contexto_zai v8.0 (ciclo R1-R5, modo skill DCEPI:
-#   E->P->I por subagentes con Crítico subagente independiente; puerta del motor
-#   --fase final exit 0 GH-12..GH-19; ficha de conciliacion congelada SHA256
-#   261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a).
-# Contenido del ciclo: C-01 credencial del proyecto (config.py + credential_manager v3.7
-#   cascada proyecto->home + rutas TS doble sede); C-04/C-05 plano de control y botonera
-#   de 4 elementos sin N3 (control-plane.ts + API status/set con disponibilidad MEDIDA por
-#   HTTP real, GATE daemon->proxy+worker, rechazo 409 con motivo sin auto-encendido del dev
-#   server); guardia del daemon (precondicion dura + medicion en cada lectura); espejo
-#   sandbox-src sincronizado; motor guardrails distribuido al proyecto con la ficha CZAI,
-#   veredicto del Gauntlet (20/20 OK) y evidencias mecanicas; tests v80 (20/20 PASS) y
-#   golden master de regresion; worklog S46.
-# Generado: 2026-12-26T06:57:58+00:00
-# Baseline: v7.9 r9 (reemplazo total) -> v8.0 (ciclo R1-R5).
+# Manifiesto de entrega contexto_zai v8.1 (fix de la mitad Windows del ciclo R1-R5).
+# Corrige el rechazo DCEPI de la v8.0 (PROBLEMA_ENTREGA 2026-12-26), sin tocar el contrato:
+#   ficha de conciliacion congelada SHA256 261a7937da5336275eb76bf1f15f287cc6457fb17d9aa8f71a5ec667b473892a (intacta); C1-C8 y baremo sin cambios.
+# Arreglos: (1) tests del plano resuelven el arbol en AMBOS entornos (vivo src/ o espejo
+#   sandbox-src/ que viaja en el zip); (2) endurecimiento dual de la credencial
+#   (POSIX 0600 / Windows icacls solo-usuario, v3.8) con test de rama Windows; (3) skip
+#   honesto de las pruebas real-ON cuando los servicios no estan encendidos; (4) sentencias
+#   de prueba C4 y portabilidad P1-P6 todas con cd al repo y diagnostico por STDOUT (P1 sin
+#   la secuencia de escape que rompia python -c en Windows).
+# Generado: 2026-12-26T17:37:32+00:00
+# Baseline: v8.0 (edb4b91790162d99c163bf73fbefc6f1b87f6ae9455f5403fae08eeef7d409cb) -> v8.1.
 # La mitad Windows (sentencias de prueba, tests, portabilidad P1-P6 y el push a GitHub)
-# viaja dentro de update_czai.ps1 (plantilla v1.1, 12 pasos del Director) y la ejecuta el
-# Director con la sentencia de lanzamiento; zip SHA256: ver download/contexto_zai_v8.0.zip.sha256.
+# viaja dentro de update_czai.ps1 (plantilla v1.2, 12 pasos del Director) y la ejecuta el
+# Director con la sentencia de lanzamiento; zip SHA256: ver download/contexto_zai_v8.1.zip.sha256.
 # Total archivos: 360
 
-VERSION: 8.0
+VERSION: 8.1
 
 ## Archivos (SHA256  ruta_relativa)
 b4903e04efbf0c9515cbb8a5c6937b0239060eef226dd5d2ef0f96475b657c3c  .gitignore
@@ -121,7 +118,7 @@ b04e9a5b4d1921915876ae482371b475c9ffb7ff7fe20f9f6ac3753a79f2383d  client/__init_
 874759bed3b3f086b98b55db73471c66ec7cfd8621269110ba82e7fdb44f0f5f  client/auth_client.py
 335fcecbdd2ad6ee360b1fdf63a0dae0296f9509ea6fba29411d46ab826bee44  client/browser_session.py
 b2d6ad02b4fadfca4edab3c9a67d7acb35c0af4c975c52dec8fd7783cc20b5ee  client/chat_client.py
-734f7e75474c287a5e26448006f41e8724b756e1c440850018a169f919fffcc7  client/credential_manager.py
+f7327c9148adbdd058c0e7253366c7b0b8f1e111943304ce1d843e31fac7a44b  client/credential_manager.py
 444c9efc9532de40528f89c56b45f6f47e2f9087676e61a54f03c733208f7e6c  client/jwt_bridge_server.py
 4ea451970cd34e904207c171e1494e824fe96d3ce873fac881de9eff212bcaf5  client/web_reader.py
 5c1f0b20f168f0fedaae1c271a92c186924fbdc136443af76bed8a54d51520e7  client/zai_config.py
@@ -327,7 +324,7 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_cas
 6f7aa48edb83f8545285efc9610aaf7f59766c8a96be2358dbd5589b5f8706d7  tests/test_caso4_sin_shareid.py
 64e19b3af6c9ed20f20d94ae451516d2f9982ad9d0cdcd8eab745357cdaa7389  tests/test_chat_id_diff_options_v72.py
 e8c0c2d521a0afdad12101c47c269f3e0180830c82f44d8dd901d39f12a5d704  tests/test_code_detector.py
-8c87bd2a5426035f44d1b0fd4f06588744edd1353bca50523f50d693b296ef8f  tests/test_credencial_proyecto_v80.py
+e0c8b149e7f4b60bd96f878cca931a49b22639132c0f5db20eddaf71e1061a68  tests/test_credencial_proyecto_v80.py
 6e05d05a568270c4c812bad59964f470cbf500f7145a167d0a4af0f3f33dab26  tests/test_critico_no_auto_acepta_v72.py
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_critico_subagente_v75.py
 d38a777d61554f30833e616ad721262b5c57093973ed6d30b7a0fa7c516256bb  tests/test_d7_recibe_deficit_v76.py
@@ -358,8 +355,8 @@ a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_log
 6cb249145eb654e584decb319e77d48c9f02442211a8fe47341f427b4703772c  tests/test_paso0_paso9_v76.py
 f533cd217fd69c715acc3e9d301b220e073b0069c480a2ecc13df8e0511a087b  tests/test_pipeline_10_pasos_v76.py
 14d3bbb5db22926c9be51d67a818036e47ab71654a57cb8866d24bba53be048d  tests/test_pipeline_background.py
-df3aac5ba9633f65a06a085c5819361f1ffc4f7f67c1e2ec595dd3c2897a1daf  tests/test_plano_control_v80.py
-9b745e9b8b4154068300d1598c882b36b08db772b578f504c30415966d0b007b  tests/test_precondicion_daemon_v80.py
+7a60405d55af476164cee3ffb9e60744876e3285690fc1114d693dc3e7b2e8ac  tests/test_plano_control_v80.py
+844bb238dba1a0eead48f8a01414e9f70a0cf7db1b02819758e6c19a9544ef45  tests/test_precondicion_daemon_v80.py
 83c3d87bd6026e4b003ada839aeb0a578fa2256b507a3b6d5e4702634d0a738d  tests/test_recovery_cycle.py
 bdf0334b71927295dea1b369ca509cbb89a887a16bb8c041515b6baeee3192c2  tests/test_separar_pasos_2_5_v76.py
 e5a12235f59f82d648afcf81050d7d6cf23d595a0bfe3220f7f359f8999c622f  tests/test_sin_placeholders_v752.py
@@ -375,8 +372,7 @@ a4a6d80d6eafc55a9b916b0e958e34d61d835cf2ff764fc5a0e8fcfa9b87d51f  tests/test_w3_
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_paralelo_v75.py
 a4e270cd9870a51645edbed02f5c91e4e526870129840fb6047556c0763bc3dc  tests/test_w3_resuelve_pending_bundle_v75.py
 10e37060c9a6c193048811cfd2e5ca40c62ac4def30f3a5c927cc22bfcd40ec3  tests/test_w3gen_cascada_completa_v72.py
-d3307b9b14ec157cc5152527ee7b9eb16e8f7b5078a4ea8d0cb0c27003dc7a03  update_czai.ps1
 8f09428ccb70500316ef793dca59fc79a3d3f3f88c9acb19dd55e4f494255f34  verification/__init__.py
 491456f769414a018885bb64bd059101480fe043feea05385494022ff307fb38  verification/verifier.py
-dfafb9b3b83687dbe728094ff6b2677a36b6c53535f7dda254fe9c3322b26337  worklog.md
-d3307b9b14ec157cc5152527ee7b9eb16e8f7b5078a4ea8d0cb0c27003dc7a03  update_czai.ps1
+b50edaaaec950932d24fe818550e6a19eb1d0de52b9a3a49d8c07feeb7cb7a99  worklog.md
+bf428c8a6e5a325450f351b504f296cd7faea28c8b7bbb3c21da48f25852d985  update_czai.ps1

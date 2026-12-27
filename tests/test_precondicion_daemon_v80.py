@@ -20,12 +20,32 @@ _handle_ampliar_contexto RECHAZA con motivo y sin auto-encendido.
 import importlib.util
 import socket
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
 
 RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
 DAEMON = RAIZ_PROYECTO / "mini-services" / "pipeline-daemon" / "index.py"
+
+
+def _url_viva(url: str, timeout: float = 2.0) -> bool:
+    """Sonda HTTP honesta (fix v8.1): True si un servicio responde en esa URL.
+
+    Cualquier respuesta HTTP (incluida 4xx) cuenta como servicio vivo: lo que
+    se averigua es si hay alguien escuchando. Sirve para SALTAR con motivo
+    honesto las pruebas real-ON cuando el entorno no tiene los servicios
+    encendidos (p. ej. la PC del Director): el Gauntlet del sandbox las
+    ejecuta con el entorno real en marcha.
+    """
+    try:
+        urllib.request.urlopen(url, timeout=timeout)
+        return True
+    except urllib.error.HTTPError:
+        return True  # el servicio responde (el código lo decide el endpoint)
+    except Exception:
+        return False
 
 
 def _cargar_daemon():
@@ -50,7 +70,18 @@ def daemon():
 
 
 def test_verificar_servicio_real_on_contra_dev_server_vivo(daemon):
-    """La función de chequeo mide el dev server REAL (3000 ON en este entorno) por HTTP real."""
+    """La función de chequeo mide el dev server REAL (3000 ON en este entorno) por HTTP real.
+
+    Fix v8.1 (skip honesto): si el dev server no está encendido en el entorno,
+    no hay medición ON que afirmar: se salta con motivo. La rama OFF se
+    prueba SIEMPRE aparte contra un puerto real sin servicio.
+    """
+    if not _url_viva(daemon.DEVSERVER_URL):
+        pytest.skip(
+            "dev server no vivo en este entorno (sin respuesta HTTP en "
+            + daemon.DEVSERVER_URL + "): la prueba real-ON la ejecuta el Gauntlet "
+            "del sandbox; la medición OFF se prueba en test_verificar_servicio_off"
+        )
     disponible, detalle = daemon._verificar_servicio()
     assert disponible is True
     assert "HTTP 200" in detalle, f"chequeo HTTP real contra {daemon.DEVSERVER_URL}: {detalle}"
@@ -65,7 +96,17 @@ def test_verificar_servicio_off_contra_puerto_sin_servicio(daemon):
 
 
 def test_criterio_no404_proxy_montado(daemon):
-    """Criterio E-09 (no404): la ruta del proxy N2 montada responde GET != 404 (hoy 405)."""
+    """Criterio E-09 (no404): la ruta del proxy N2 montada responde GET != 404 (hoy 405).
+
+    Fix v8.1 (skip honesto): si el dev server (donde vive el proxy N2) no
+    está encendido, la ruta no puede estar montada: se salta con motivo.
+    """
+    if not _url_viva(daemon.PROXY_RUTA_URL):
+        pytest.skip(
+            "proxy N2 no vivo en este entorno (sin respuesta HTTP en "
+            + daemon.PROXY_RUTA_URL + "): la prueba con el proxy montado la "
+            "ejecuta el Gauntlet del sandbox"
+        )
     disponible, detalle = daemon._verificar_servicio(daemon.PROXY_RUTA_URL, criterio="no404")
     assert disponible is True and "405" in detalle
     # y el criterio estricto 200 la daría por no disponible (es POST-only)
@@ -105,9 +146,21 @@ def test_manejador_no_rechaza_con_dev_server_on(daemon, monkeypatch):
 
 
 def test_status_mide_disponibilidad_en_cada_lectura(daemon, monkeypatch):
-    """C-05: _read_status incluye disponibilidad MEDIDA (3 piezas) junto a los conteos."""
+    """C-05: _read_status incluye disponibilidad MEDIDA (3 piezas) junto a los conteos.
+
+    Fix v8.1 (skip honesto): la disponibilidad se MIDE contra servicios
+    reales; si el dev server o el worker no están encendidos en el entorno,
+    no hay disponibilidad que afirmar: se salta con motivo. El Gauntlet del
+    sandbox la ejecuta con los servicios vivos.
+    """
     import tempfile, json
 
+    caidos = [n for n, u in (("devserver", daemon.DEVSERVER_URL), ("worker", daemon.WORKER_HEALTH_URL)) if not _url_viva(u)]
+    if caidos:
+        pytest.skip(
+            "servicios no vivos en este entorno (" + ", ".join(caidos) + "): la medición "
+            "real-ON de disponibilidad la ejecuta el Gauntlet del sandbox"
+        )
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp)
         # sin _processed_blocks.json: conteos a 0 + disponibilidad medida

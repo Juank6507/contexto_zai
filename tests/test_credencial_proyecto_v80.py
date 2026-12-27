@@ -53,15 +53,38 @@ def test_config_proyecta_sede_del_proyecto_portable():
 
 
 def test_save_jwt_doble_sede_permisos_0600(tmp_path):
-    """AC-1: save_jwt escribe AMBAS sedes con permisos 0600 (stat real)."""
+    """AC-1: save_jwt escribe AMBAS sedes con el endurecimiento del entorno (v3.8).
+
+    Fix v8.1: el equivalente REAL de 0600 depende del entorno y se verifica
+    por el mecanismo REAL de cada uno:
+      - POSIX: stat == 0600 (chmod efectivo).
+      - Windows: icacls sin herencia "(I)" y con acceso solo del usuario
+        actual (st_mode de Windows no puede reflejar 0600: siempre 0666/0444;
+        el equivalente real de 0600 es la ACL sin herencia y solo-usuario que
+        credential_manager._endurecer_sede aplica con icacls).
+    """
     cm, sede_proy, sede_home = _cm_en(tmp_path)
     cm.save_jwt(JWT_FORMATO_REAL, "director@czai-test")
     assert sede_proy.exists() and sede_home.exists(), "save_jwt debe escribir la doble sede (proyecto + home)"
     for sede in (sede_proy, sede_home):
-        modo = stat.S_IMODE(sede.stat().st_mode)
-        assert modo == 0o600, f"la sede {sede} debe quedar 0600 (stat real), fue {oct(modo)}"
         datos = json.loads(sede.read_text(encoding="utf-8"))
         assert datos["token"] == JWT_FORMATO_REAL and datos["email"] == "director@czai-test"
+        if os.name == "nt":
+            import subprocess
+
+            salida = subprocess.run(
+                ["icacls", str(sede)], capture_output=True, text=True, timeout=15
+            ).stdout
+            assert "(I)" not in salida, (
+                f"la sede {sede} no debe tener ACE heredados (equivalente Windows de 0600): {salida}"
+            )
+            usuario = os.environ.get("USERNAME", "")
+            assert usuario and usuario in salida, (
+                f"la sede {sede} debe dar acceso solo al usuario actual ({usuario}): {salida}"
+            )
+        else:
+            modo = stat.S_IMODE(sede.stat().st_mode)
+            assert modo == 0o600, f"la sede {sede} debe quedar 0600 (stat real), fue {oct(modo)}"
 
 
 def test_lectura_cascada_fuente_proyecto_y_home(tmp_path):
